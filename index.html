@@ -480,11 +480,26 @@ function totales(q){
   const aho=sum(q.items.filter(i=>i.tipo==='ahorro'),i=>i.monto);
   return {ent,gas,deu,abo,aho,sale:gas+deu+abo+aho};
 }
+function avance(q){
+  const its=q.items.filter(i=>!i.fijo),ing=q.items.filter(i=>i.tipo==='ingreso'),sal=q.items.filter(i=>i.tipo!=='ingreso');
+  const rec=sum(ing.filter(i=>i.hecho),i=>i.monto),porRec=sum(ing.filter(i=>!i.hecho),i=>i.monto);
+  const pag=sum(sal.filter(i=>i.hecho),i=>i.monto),porPag=sum(sal.filter(i=>!i.hecho),i=>i.monto);
+  const n=its.length,h=its.filter(i=>i.hecho).length;
+  return {rec,porRec,pag,porPag,n,h,ahora:q.cajaIni+rec-pag};
+}
+function avanceHTML(q,claro){const a=avance(q);if(!a.n)return '';const pct=Math.round(a.h/a.n*100);
+  return `<div class="avance" style="margin-top:12px"><div class="row between small"><b>${a.h===a.n?'¡Quincena completa! ✓':`Llevas ${a.h} de ${a.n} marcados`}</b><span>${pct}%</span></div>
+  <div class="bar" style="margin:6px 0 8px;${claro?'background:rgba(255,255,255,.25)':''}"><i style="width:${pct}%;${claro?'background:#fff':''}"></i></div>
+  <div class="flow" style="margin:0">
+    <div><div class="l">Ya recibiste</div><div class="v">${$k(a.rec)}</div><div class="l">${a.porRec?'faltan '+$k(a.porRec):'todo ✓'}</div></div>
+    <div><div class="l">Ya pagaste</div><div class="v">${$k(a.pag)}</div><div class="l">${a.porPag?'faltan '+$k(a.porPag):'todo ✓'}</div></div>
+    <div style="grid-column:span 2"><div class="l">Deberías tener en tu cuenta ahora</div><div class="v ${a.ahora<0?'neg':''}">${$f(a.ahora)}</div><div class="l">${a.ahora<0?'Pagaste más de lo que has recibido: revisa que hayas marcado tus ingresos':'Al terminar la quincena te quedan '+$f(q.caja)}</div></div>
+  </div></div>`}
 function flowHTML(q){const t=totales(q);return `<div class="flow">
   <div><div class="l">Te entra</div><div class="v pos">+${$k(t.ent)}</div></div>
   <div><div class="l">Gastos fijos</div><div class="v">−${$k(t.gas)}</div></div>
   <div><div class="l">Deudas${t.abo?' + adelantos':''}</div><div class="v">−${$k(t.deu+t.abo)}</div></div>
-  <div><div class="l">Te queda</div><div class="v ${q.caja<0?'neg':''}">${$k(q.caja)}</div></div></div>`}
+  <div><div class="l">Te queda al final</div><div class="v ${q.caja<0?'neg':''}">${$k(q.caja)}</div></div></div>`}
 function ring(p){const c=2*Math.PI*40,col=p>=70?'var(--brand)':p>=45?'var(--amber)':'var(--red)';
   return `<svg class="ring" viewBox="0 0 96 96" role="img" aria-label="Puntaje ${p} de 100"><circle cx="48" cy="48" r="40" fill="none" stroke="var(--line)" stroke-width="9"/><circle cx="48" cy="48" r="40" fill="none" stroke="${col}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${c*p/100} ${c}" transform="rotate(-90 48 48)"/><text x="48" y="54" text-anchor="middle" font-size="24" font-weight="700" fill="var(--ink)">${p}</text></svg>`}
 function grafica(M){
@@ -496,7 +511,7 @@ function grafica(M){
   const d=pts.map((v,i)=>`${i?'L':'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('');
   return `<div class="chart" role="img" aria-label="Deuda total por quincena"><svg viewBox="0 0 ${W} ${H}">${g}<path d="${d}L${x(pts.length-1)} ${y(0)}L${x(0)} ${y(0)}Z" fill="var(--brand)" opacity=".1"/><path d="${d}" fill="none" stroke="var(--brand)" stroke-width="2.5" stroke-linejoin="round"/></svg></div>`;
 }
-function marcar(key,planned){if(Object.prototype.hasOwnProperty.call(S.hechos,key)){delete S.hechos[key];toast('Marcado como pendiente')}else{S.hechos[key]=planned;toast('Listo ✓')}save();render()}
+function marcar(key,planned){const y=window.scrollY;if(Object.prototype.hasOwnProperty.call(S.hechos,key)){delete S.hechos[key];toast('Marcado como pendiente')}else{S.hechos[key]=planned;toast('Listo ✓')}save();const abiertos=[...document.querySelectorAll('details[open]')].map(d=>d.id).filter(Boolean);render();abiertos.forEach(id=>{const d=document.getElementById(id);if(d)d.open=true});window.scrollTo(0,y)}
 function marcarTodo(fecha){const M=motor(),q=M.slots.find(s=>s.fecha===fecha);if(!q)return;let n=0;for(const it of q.items)if(!it.hecho&&!it.fijo){S.hechos[it.key]=it.planned;n++}save();render();toast(`${n} movimientos marcados ✓`)}
 function marcarPasados(){const M=motor();let n=0;for(const it of M.pendientes){S.hechos[it.key]=it.planned;n++}save();render();toast(`${n} movimientos marcados ✓`)}
 function buscarItem(key){for(const q of motor().slots){const it=q.items.find(i=>i.key===key);if(it)return it}return null}
@@ -533,6 +548,7 @@ function vHoy(M){
   ${actual?`<div class="card hero ${pendPas.length?'mt':''}">
     <div class="row between wrap"><div><div class="muted small">${diasHasta(actual.fecha)===0?'Tu quincena es hoy':'Tu próxima quincena'}</div><h2 style="font-size:20px;margin-top:2px">${fL(actual.fecha)}</h2></div>${cuando(actual.fecha)?`<span class="pill" style="background:rgba(255,255,255,.18);color:#fff">${cuando(actual.fecha)}</span>`:''}</div>
     ${flowHTML(actual)}
+    ${avanceHTML(actual,true)}
     ${actual.ahorrando?`<div class="small" style="margin-top:8px">🎯 Guardas lo que sobra para pagar <b>${esc(actual.ahorrando.nombre)}</b> completo (te faltan ${$f(actual.ahorrando.falta)}).</div>`:''}</div>
   <div class="card"><div class="card-h"><h2>Qué hacer el ${fC(actual.fecha)}</h2><button class="btn ghost sm" onclick="marcarTodo('${actual.fecha}')">Marcar todo</button></div>
     ${itemsAgrupados(actual.items)||'<div class="empty">Nada programado.</div>'}
@@ -577,13 +593,13 @@ function quincenaHTML(q,actual){
   const abierta=q.fecha===actual||(pasada&&pend);
   const abonos=q.items.filter(i=>i.tipo==='abono');
   return `<details class="q ${cls}" id="q-${q.fecha}" ${abierta?'open':''}><summary>
-    <div class="qtop"><div><span class="d">${fL(q.fecha)}</span> ${q.fecha===actual?'<span class="pill green">Próxima</span>':pasada&&pend?`<span class="pill red">${pend} sin marcar</span>`:pasada?'<span class="pill gray">Hecha</span>':''}</div><div class="row"><b class="num ${q.caja<0?'neg':''}">${$k(q.caja)}</b><span class="caret">${ico('down')}</span></div></div>
+    <div class="qtop"><div><span class="d">${fL(q.fecha)}</span> ${(()=>{const a=avance(q);return a.h&&a.h<a.n?`<span class="pill blue">${a.h}/${a.n}</span> `:a.h&&a.h===a.n?'<span class="pill green">Completa ✓</span> ':''})()}${q.fecha===actual?'<span class="pill green">Próxima</span>':pasada&&pend?`<span class="pill red">${pend} sin marcar</span>`:pasada?'<span class="pill gray">Hecha</span>':''}</div><div class="row"><b class="num ${q.caja<0?'neg':''}">${$k(q.caja)}</b><span class="caret">${ico('down')}</span></div></div>
     <div class="qchips"><span>Entra <b class="pos">+${$k(t.ent)}</b></span><span>Sale <b>−${$k(t.sale)}</b></span>${t.abo?`<span>Adelantas <b style="color:var(--violet)">${$k(t.abo)}</b></span>`:''}<span>Debes después <b>${$k(q.deuda)}</b></span></div>
     ${abonos.length?`<div class="small" style="color:var(--violet);font-weight:600">→ ${abonos.map(a=>`${esc(a.concepto.replace(/^(Abono extra a|Pago total de) /,''))} ${$k(a.monto)}`).join(' · ')}</div>`:q.ahorrando?`<div class="small muted">🎯 Guardando para pagar ${esc(q.ahorrando.nombre)} completo</div>`:''}
   </summary><div class="qbody">
     ${q.caja<0?`<div class="tip red" style="margin-bottom:8px"><div class="ic">!</div><div class="tx"><b>Te faltarían ${$f(-q.caja)}</b><p>Baja algún gasto de esta quincena o aumenta tu colchón en Ajustes.</p></div></div>`:''}
-    ${itemsAgrupados(q.items)}
-    ${pend&&!pasada?'':''}<div class="row between wrap" style="margin-top:10px"><span class="small muted">Empiezas con ${$f(q.cajaIni)} y terminas con ${$f(q.caja)}</span>${pend?`<button class="btn ghost sm" onclick="marcarTodo('${q.fecha}')">Marcar todo como hecho</button>`:''}</div>
+    ${avance(q).h?avanceHTML(q):''}
+    ${itemsAgrupados(q.items)}<div class="row between wrap" style="margin-top:10px"><span class="small muted">Empiezas con ${$f(q.cajaIni)} y terminas con ${$f(q.caja)}</span>${pend?`<button class="btn ghost sm" onclick="marcarTodo('${q.fecha}')">Marcar todo como hecho</button>`:''}</div>
   </div></details>`;
 }
 function mesesHTML(M){
