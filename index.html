@@ -226,7 +226,7 @@ const fechaEn=m=>{const d=new Date();d.setMonth(d.getMonth()+m);return d.toLocal
 const tasaMes=ea=>Math.pow(1+(+ea||0)/100,1/12)-1;
 const rMes=d=>d.tasaTipo==='mes'?(+d.tasa||0)/100:tasaMes(d.tasa);
 const eaDe=d=>d.tasaTipo==='mes'?(Math.pow(1+(+d.tasa||0)/100,12)-1)*100:(+d.tasa||0);
-const tasaTxt=d=>d.tasaTipo==='mes'?`${(+d.tasa).toLocaleString('es-CO')}% mensual`:`${(+d.tasa).toFixed(1)}% E.A.`;
+const tasaTxt=d=>!(+d.tasa)?'Sin interés':d.tasaTipo==='mes'?`${(+d.tasa).toLocaleString('es-CO')}% mensual`:`${(+d.tasa).toFixed(1)}% E.A.`;
 const hoyISO=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 function toast(t){const e=document.getElementById('toast');e.textContent=t;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('on'),2200)}
 
@@ -254,8 +254,8 @@ function simular(estrategia,extra){
     mes++;
     for(const d of ds)if(d.bal>0){const i=d.bal*d.r;d.bal+=i;d.interes+=i;totalInt+=i}
     let disp=presupuesto;
-    for(const d of ds)if(d.bal>0){const p=Math.min(d.min,d.bal);d.bal-=p;disp-=p}
-    for(const d of ordenar(ds.filter(d=>d.bal>0))){if(disp<=0)break;const p=Math.min(disp,d.bal);d.bal-=p;disp-=p}
+    for(const d of ds)if(d.bal>0){const p=Math.min(d.min,d.bal);d.bal-=p;disp-=p;if(mes===1)d.p1min=p}
+    for(const d of ordenar(ds.filter(d=>d.bal>0))){if(disp<=0)break;const p=Math.min(disp,d.bal);d.bal-=p;disp-=p;if(mes===1)d.p1ex=p}
     for(const d of ds)if(d.bal<=1&&d.mesFin===null){d.bal=0;d.mesFin=mes}
     serie.push(Math.max(0,sum(ds,d=>d.bal)));
   }
@@ -420,7 +420,9 @@ function vPlan(){
   <div class="card" style="margin-top:16px"><h2>3. Orden de pago</h2>
     ${orden.map((d,i)=>{const o=act.find(x=>x.id===d.id);return `<div class="step"><div class="n">${i+1}</div><div style="flex:1"><div class="row between"><b>${esc(d.nombre)}</b><span>${d.mesFin?'<span class="pill green">Libre en '+fechaEn(d.mesFin)+'</span>':'<span class="pill red">No termina</span>'}</span></div>
       <div style="font-size:13.5px;color:var(--muted)">${$f(o.saldo)} · ${tasaTxt(o)} · intereses a pagar: ${$f(d.interes)}</div>
-      ${i===0?`<div style="font-size:13.5px;margin-top:4px">👉 Este mes págale <b>${$f(Math.min(o.saldo,(+o.minimo)+ex))}</b> (cuota ${$f(o.minimo)} + extra ${$f(ex)}). A las demás, solo la mínima.</div>`:''}</div></div>`}).join('')}
+      ${(()=>{const pm=d.p1min||0,pe=d.p1ex||0,t=pm+pe;if(!t)return '';
+        if(d.mesFin===1)return `<div style="font-size:13.5px;margin-top:4px">👉 Este mes: <b>pago único de ${$f(t)}</b>${pe?` (incluye ${$f(pe)} del extra)`:''} y queda saldada.</div>`;
+        return `<div style="font-size:13.5px;margin-top:4px">👉 Este mes págale <b>${$f(t)}</b>${pe?` (cuota ${$f(pm)} + extra ${$f(pe)})`:' (solo la cuota)'}.</div>`})()}</div></div>`}).join('')}
   </div>
   <p class="disc">El cálculo es una proyección: supone que no tomas deuda nueva, que la tasa se mantiene y que pagas siempre la misma cantidad total al mes. Compruébalo con tu banco antes de tomar decisiones grandes.</p>`;
 }
