@@ -28,6 +28,7 @@
   }
 }
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html,body{margin:0}
 html{-webkit-tap-highlight-color:transparent}
 body{font-family:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased}
@@ -309,7 +310,7 @@ function proxSlot(desde=hoyISO()){return genSlots(desde,1)[0].fecha}
 /* =========================================================
    Datos
    ========================================================= */
-const DEF={v:2,ingresos:[],gastos:[],deudas:[],unaVez:[],extras:[],hechos:{},fondo:0,
+const DEF={v:2,ingresos:[],gastos:[],deudas:[],unaVez:[],extras:[],hechos:{},ajustes:{},fondo:0,
   plan:{inicio:'',caja:0,colchon:0,ahorroQ:0,estrategia:'avalancha',adelantar:true},metaExtra:300000,ideas:{}};
 function migrar(o){
   if(!o||typeof o!=='object')return clone(DEF);
@@ -328,6 +329,7 @@ function migrar(o){
     s.migrado=true;
   }
   if(!s.plan.inicio)s.plan.inicio=proxSlot();
+  if(!s.ajustes||typeof s.ajustes!=='object')s.ajustes={};
   return s;
 }
 function load(){try{return migrar(JSON.parse(localStorage.getItem(KEY)))}catch(e){return migrar(null)}}
@@ -351,24 +353,32 @@ function motor(cfg={}){
   const prioridad=()=>ds.filter(x=>x.bal>0.5&&x.d.modo!=='unico'&&x.d.aceptaAbonos!==false)
     .sort(P.estrategia==='bola'?(a,b)=>a.bal-b.bal||b.r-a.r:(a,b)=>b.r-a.r||a.bal-b.bal);
   let caja=+P.caja||0,fondo=+S.fondo||0,fondoReal=+S.fondo||0,interesTot=0,abonosTot=0,fin=null,libres=0;
-  const out=[],alertas=[];
+  const out=[],alertas=[],AJ=S.ajustes||{},movidos={};
   for(let i=0;i<slots.length;i++){
     const q=slots[i],items=[],fut=q.fecha>=hoy,cajaIni=caja;
+    const saltados=[];
     const add=(key,tipo,concepto,planned,x={})=>{
-      const hecho=Object.prototype.hasOwnProperty.call(H,key),monto=hecho?+H[key]:Math.round(planned);
+      const hecho=Object.prototype.hasOwnProperty.call(H,key),aj=AJ[key];
+      if(aj&&aj.mover&&aj.mover!==q.fecha&&!x._movido&&aj.mover>q.fecha){(movidos[aj.mover]=movidos[aj.mover]||[]).push({key,tipo,concepto,planned,x,desde:q.fecha});return null}
+      if(aj&&aj.saltar&&!hecho){saltados.push({key,tipo,concepto,monto:Math.round(planned),deudaId:x.deudaId});return null}
+      if(aj&&aj.monto!=null&&!hecho){x=Object.assign({ajustado:true},x);planned=+aj.monto}
+      const monto=hecho?+H[key]:Math.round(planned);
       const it=Object.assign({key,tipo,concepto,monto,planned:Math.round(planned),hecho,aplica:hecho||fut,fecha:q.fecha},x);
       items.push(it);if(it.aplica)caja+=tipo==='ingreso'?monto:-monto;return it};
-    const pagar=(x,it)=>{if(it.aplica)x.bal=Math.max(0,x.bal-it.monto);if(it.hecho)x.real=Math.max(0,x.real-it.monto);if(x.bal<=0.5&&!x.fin){x.bal=0;x.fin=q.fecha}};
+    const pagar=(x,it)=>{if(!it)return;if(it.aplica)x.bal=Math.max(0,x.bal-it.monto);if(it.hecho)x.real=Math.max(0,x.real-it.monto);if(x.bal<=0.5&&!x.fin){x.bal=0;x.fin=q.fecha}};
     // 1. Ingresos fijos
     for(const g of S.ingresos)if(g.frec==='quincenal'||+g.dia===q.s)add(`${q.fecha}|i|${g.id}`,'ingreso',g.nombre,+g.monto);
     // 2. Ingresos de una sola vez (prima, bonos…) y sus gastos
     for(const u of unaVez)if(slotIn(u.fecha)===q.fecha){
       add(`u|${u.id}`,'ingreso',u.nombre,+u.monto,{nota:'Ingreso de una sola vez'});
-      (u.gastos||[]).forEach((g,k)=>{if(+g.m>0){const it=add(`u|${u.id}|${k}`,g.fondo?'ahorro':'gasto',`${u.nombre}: ${g.n||'Gasto'}`,+g.m);if(g.fondo&&it.aplica)fondo+=it.monto;if(g.fondo&&it.hecho)fondoReal+=it.monto}})}
+      (u.gastos||[]).forEach((g,k)=>{if(+g.m>0){const it=add(`u|${u.id}|${k}`,g.fondo?'ahorro':'gasto',`${u.nombre}: ${g.n||'Gasto'}`,+g.m);if(it&&g.fondo&&it.aplica)fondo+=it.monto;if(it&&g.fondo&&it.hecho)fondoReal+=it.monto}})}
     // 3. Ingresos extra ya recibidos (festivos, ventas)
     for(const e of S.extras)if(slotIn(e.fecha)===q.fecha){items.push({key:'x|'+e.id,tipo:'ingreso',concepto:e.desc,monto:+e.monto,planned:+e.monto,hecho:true,aplica:true,fijo:true,nota:'Ingreso extra recibido',fecha:q.fecha});caja+=+e.monto}
     // 4. Gastos fijos
     for(const g of S.gastos)if(g.frec==='quincenal'||+g.dia===q.s)add(`${q.fecha}|g|${g.id}`,'gasto',g.nombre,+g.monto);
+    // 4b. Pagos que moviste desde una quincena anterior
+    for(const m of (movidos[q.fecha]||[])){const it=add(m.key,m.tipo,m.concepto,m.planned,Object.assign({},m.x,{_movido:1,movidoDesde:m.desde,nota:`Lo moviste del ${fC(m.desde)}`}));
+      if(it&&it.deudaId){const x=ds.find(y=>y.id===it.deudaId);if(x&&it.tipo==='deuda')pagar(x,it);if(it.tipo==='interes'&&it.aplica)interesTot+=it.monto}if(it&&it.tipo==='ahorro'){if(it.aplica)fondo+=it.monto;if(it.hecho)fondoReal+=it.monto}}
     // 5. Deudas: cuotas, intereses y pagos únicos
     for(const x of ds){const d=x.d;if(x.bal<=0.5&&x.real<=0.5)continue;
       if(d.modo==='unico'){
@@ -377,7 +387,7 @@ function motor(cfg={}){
         if(due===q.fecha&&(x.bal>0.5||marcado)){const it=add(key,'deuda',d.nombre,x.bal,{deudaId:d.id,nota:d.fecha&&d.fecha<hoy&&!marcado?'Pago único · atrasado':`Pago único${d.fecha&&d.fecha!==q.fecha?' · vence '+fC(d.fecha):''}`});pagar(x,it)}
       }else if(+d.dia===q.s){
         if(d.modo==='interes'){
-          if(x.bal>0.5){const it=add(`${q.fecha}|n|${d.id}`,'interes',`Intereses ${d.nombre}`,x.bal*x.r,{deudaId:d.id,nota:`${tasaTxt(d)} · no baja la deuda`});if(it.aplica)interesTot+=it.monto}
+          if(x.bal>0.5){const it=add(`${q.fecha}|n|${d.id}`,'interes',`Intereses ${d.nombre}`,x.bal*x.r,{deudaId:d.id,nota:`${tasaTxt(d)} · no baja la deuda`});if(it&&it.aplica)interesTot+=it.monto}
         }else{
           if(x.r>0){const ii=x.bal*x.r;x.bal+=ii;interesTot+=ii;if(q.fecha<=hoy)x.real+=x.real*x.r}
           if(x.bal>0.5){const it=add(`${q.fecha}|c|${d.id}`,'deuda',`Cuota ${d.nombre}`,Math.min(+d.cuota||0,Math.ceil(x.bal)),{deudaId:d.id});pagar(x,it)}
@@ -385,21 +395,28 @@ function motor(cfg={}){
       }
     }
     // 6. Ahorro fijo de la quincena
-    if(+P.ahorroQ>0){const it=add(`${q.fecha}|ah`,'ahorro','Ahorro de la quincena',+P.ahorroQ);if(it.aplica)fondo+=it.monto;if(it.hecho)fondoReal+=it.monto}
+    if(+P.ahorroQ>0){const it=add(`${q.fecha}|ah`,'ahorro','Ahorro de la quincena',+P.ahorroQ);if(it&&it.aplica)fondo+=it.monto;if(it&&it.hecho)fondoReal+=it.monto}
     // 7. Abonos extra: primero los ya marcados, luego lo que sobra
     const ya=new Set();
-    for(const k of Object.keys(H))if(k.startsWith(q.fecha+'|a|')){const id=k.split('|')[2],x=ds.find(y=>y.id===id);if(x){const it=add(k,'abono',`Abono extra a ${x.d.nombre}`,+H[k],{deudaId:id});pagar(x,it);ya.add(id);abonosTot+=it.monto}}
+    for(const k of Object.keys(H))if(k.startsWith(q.fecha+'|a|')){const id=k.split('|')[2],x=ds.find(y=>y.id===id);if(x){const it=add(k,'abono',`Adelanto a ${x.d.nombre}`,+H[k],{deudaId:id});if(it){pagar(x,it);abonosTot+=it.monto}ya.add(id)}}
     if(P.adelantar&&fut){
       let disp=caja-(+P.colchon||0);
+      // adelantos con monto que tú elegiste: van primero
+      for(const x of ds){const k=`${q.fecha}|a|${x.id}`;if(ya.has(x.id)||!AJ[k]||AJ[k].monto==null||x.bal<=0.5)continue;const it=add(k,'abono',`Adelanto a ${x.d.nombre}`,Math.min(+AJ[k].monto,Math.ceil(x.bal)),{deudaId:x.id,nota:'Monto que elegiste'});if(it){pagar(x,it);disp-=it.monto;abonosTot+=it.monto}ya.add(x.id)}
       for(const x of prioridad()){
         if(disp<1000)break;if(ya.has(x.id))continue;
-        const total=x.d.soloTotal===true;
-        if(total){if(disp+0.5>=x.bal){const it=add(`${q.fecha}|a|${x.id}`,'abono',`Pago total de ${x.d.nombre}`,Math.ceil(x.bal),{deudaId:x.id,nota:'Solo recibe el pago completo'});pagar(x,it);disp-=it.monto;abonosTot+=it.monto}else{q.ahorrando={nombre:x.d.nombre,falta:Math.max(0,Math.ceil(x.bal-disp))};break}}
-        else{const m=disp>=x.bal?Math.ceil(x.bal):Math.floor(disp/1000)*1000;if(m<=0)continue;const it=add(`${q.fecha}|a|${x.id}`,'abono',`Abono extra a ${x.d.nombre}`,m,{deudaId:x.id,nota:m>=x.bal?'Con esto queda pagada':'Abono a capital'});pagar(x,it);disp-=it.monto;abonosTot+=it.monto}
+        const total=x.d.soloTotal===true,k=`${q.fecha}|a|${x.id}`;
+        let m;
+        if(total){if(disp+0.5>=x.bal)m=Math.ceil(x.bal);else{q.ahorrando={nombre:x.d.nombre,falta:Math.max(0,Math.ceil(x.bal-disp))};break}}
+        else m=disp>=x.bal?Math.ceil(x.bal):Math.floor(disp/1000)*1000;
+        if(m<=0)continue;
+        const it=add(k,'abono',`${total?'Pago total de':'Adelanto a'} ${x.d.nombre}`,m,{deudaId:x.id,sugerido:true,nota:total?'Solo recibe el pago completo':m>=x.bal?'Con esto queda pagada':'Baja la deuda más rápido'});
+        if(!it){disp-=m;continue} // decidiste no hacerlo: la plata se queda en tu cuenta
+        pagar(x,it);disp-=it.monto;abonosTot+=it.monto;
       }
     }
     const deuda=sum(ds,x=>x.bal);
-    const res={...q,items,cajaIni,caja,deuda,fondo,ahorrando:q.ahorrando||null};
+    const res={...q,items,saltados,cajaIni,caja,deuda,fondo,ahorrando:q.ahorrando||null};
     if(fut&&caja<-500)alertas.push({fecha:q.fecha,falta:-caja});
     out.push(res);
     if(!fin&&deuda<=0.5&&ds.length)fin=q.fecha;
@@ -465,10 +482,10 @@ function itemRow(it,conTipo){
   const cambiado=h&&it.monto!==it.planned&&it.planned;
   return `<div class="it ${h?'hecho':''} ${it.tipo==='abono'?'abono':''}">
     ${it.fijo?'<span class="chk on" aria-hidden="true">✓</span>':`<button class="chk ${h?'on':''}" role="checkbox" aria-checked="${h}" aria-label="${esc(it.concepto)}: ${h?'marcado como '+verbo:'marcar como '+verbo}" onclick="marcar('${it.key}',${it.planned})">${h?'✓':''}</button>`}
-    <div class="c"><b>${esc(it.concepto)}</b><small>${conTipo?`<span class="pill ${tc}" style="font-size:11px;padding:1px 7px">${tn}</span> ${fC(it.fecha)} · `:''}${venc?'<span class="pill red" style="font-size:11px;padding:1px 7px">Sin marcar</span> ':''}${it.nota?esc(it.nota):''}${cambiado?` · planeado ${$f(it.planned)}`:''}</small></div>
-    ${it.fijo?`<span class="m static ${'pos'}">+${$f(it.monto)}</span>`:`<button class="m ${it.tipo==='ingreso'?'pos':''}" aria-label="Cambiar monto de ${esc(it.concepto)}" onclick="modalMonto('${it.key}')">${it.tipo==='ingreso'?'+':'−'}${$f(it.monto)}</button>`}</div>`;
+    <div class="c" ${it.fijo?'':`role="button" tabindex="0" style="cursor:pointer" onclick="modalItem('${it.key}')" onkeydown="if(event.key==='Enter')modalItem('${it.key}')"`}><b>${esc(it.concepto)}</b><small>${conTipo?`<span class="pill ${tc}" style="font-size:11px;padding:1px 7px">${tn}</span> ${fC(it.fecha)} · `:''}${venc?'<span class="pill red" style="font-size:11px;padding:1px 7px">Sin marcar</span> ':''}${it.nota?esc(it.nota):''}${cambiado?` · planeado ${$f(it.planned)}`:''}${it.ajustado&&!h?' · monto cambiado':''}</small>${it.tipo==='abono'&&!h&&!it.fijo?`<div class="row" style="gap:6px;margin-top:6px"><button class="btn ghost sm" onclick="event.stopPropagation();saltar('${it.key}')">No lo voy a hacer</button><button class="btn ghost sm" onclick="event.stopPropagation();modalItem('${it.key}','monto')">Otro monto</button></div>`:''}</div>
+    ${it.fijo?`<span class="m static ${'pos'}">+${$f(it.monto)}</span>`:`<button class="m ${it.tipo==='ingreso'?'pos':''}" aria-label="Opciones de ${esc(it.concepto)}" onclick="modalItem('${it.key}')">${it.tipo==='ingreso'?'+':'−'}${$f(it.monto)}</button>`}</div>`;
 }
-const ORDEN_G=[['ingreso','Te entra'],['gasto','Gastos'],['deuda','Deudas'],['interes','Intereses'],['abono','Adelantos a deudas'],['ahorro','Ahorro']];
+const ORDEN_G=[['ingreso','Te entra'],['gasto','Gastos'],['deuda','Deudas'],['interes','Intereses'],['ahorro','Ahorro'],['abono','Adelantos sugeridos · opcionales']];
 function itemsAgrupados(items){
   return ORDEN_G.map(([t,n])=>{const g=items.filter(i=>i.tipo===t);return g.length?`<div class="grp">${n}</div>${g.map(i=>itemRow(i)).join('')}`:''}).join('');
 }
@@ -495,6 +512,18 @@ function avanceHTML(q,claro){const a=avance(q);if(!a.n)return '';const pct=Math.
     <div><div class="l">Ya pagaste</div><div class="v">${$k(a.pag)}</div><div class="l">${a.porPag?'faltan '+$k(a.porPag):'todo ✓'}</div></div>
     <div style="grid-column:span 2"><div class="l">Deberías tener en tu cuenta ahora</div><div class="v ${a.ahora<0?'neg':''}">${$f(a.ahora)}</div><div class="l">${a.ahora<0?'Pagaste más de lo que has recibido: revisa que hayas marcado tus ingresos':'Al terminar la quincena te quedan '+$f(q.caja)}</div></div>
   </div></div>`}
+function cuentaHTML(q,claro){
+  const t=totales(q),fijos=t.gas+t.deu+t.aho,sobra=q.cajaIni+t.ent-fijos;
+  const L=(a,b,c='',bold)=>`<div class="mrow" style="${claro?'border-color:rgba(255,255,255,.18)':''}${bold?';font-weight:700':''}"><span>${a}</span><span class="num ${c}">${b}</span></div>`;
+  return `<div style="margin-top:12px">
+    ${q.cajaIni?L('Empiezas con',$f(q.cajaIni)):''}
+    ${L('+ Te entra','+'+$f(t.ent),claro?'':'pos')}
+    ${L('− Gastos y cuotas (obligatorio)','−'+$f(fijos))}
+    ${L('= Te sobra',$f(sobra),sobra<0&&!claro?'neg':'',true)}
+    ${t.abo?L(`− Adelantos a deudas <span class="small" style="opacity:.8">(opcional)</span>`,'−'+$f(t.abo)):''}
+    ${L(t.abo?'= Te queda si haces los adelantos':'= Te queda',$f(q.caja),q.caja<0&&!claro?'neg':'',true)}
+  </div>${t.abo?`<div class="small" style="margin-top:8px;${claro?'opacity:.85':'color:var(--muted)'}">Los adelantos son una sugerencia: si no los haces, te quedan ${$f(sobra)} y el plan los reparte en las siguientes quincenas.</div>`:''}${q.ahorrando?`<div class="small" style="margin-top:6px;${claro?'opacity:.9':''}">🎯 Lo que sobra se guarda para pagar <b>${esc(q.ahorrando.nombre)}</b> completo (te faltan ${$f(q.ahorrando.falta)}).</div>`:''}`;
+}
 function flowHTML(q){const t=totales(q);return `<div class="flow">
   <div><div class="l">Te entra</div><div class="v pos">+${$k(t.ent)}</div></div>
   <div><div class="l">Gastos fijos</div><div class="v">−${$k(t.gas)}</div></div>
@@ -511,9 +540,36 @@ function grafica(M){
   const d=pts.map((v,i)=>`${i?'L':'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('');
   return `<div class="chart" role="img" aria-label="Deuda total por quincena"><svg viewBox="0 0 ${W} ${H}">${g}<path d="${d}L${x(pts.length-1)} ${y(0)}L${x(0)} ${y(0)}Z" fill="var(--brand)" opacity=".1"/><path d="${d}" fill="none" stroke="var(--brand)" stroke-width="2.5" stroke-linejoin="round"/></svg></div>`;
 }
-function marcar(key,planned){const y=window.scrollY;if(Object.prototype.hasOwnProperty.call(S.hechos,key)){delete S.hechos[key];toast('Marcado como pendiente')}else{S.hechos[key]=planned;toast('Listo ✓')}save();const abiertos=[...document.querySelectorAll('details[open]')].map(d=>d.id).filter(Boolean);render();abiertos.forEach(id=>{const d=document.getElementById(id);if(d)d.open=true});window.scrollTo(0,y)}
+function marcar(key,planned){let msg;conservar(()=>{if(Object.prototype.hasOwnProperty.call(S.hechos,key)){delete S.hechos[key];msg='Marcado como pendiente'}else{S.hechos[key]=planned;msg='Listo ✓'}});toast(msg)}
 function marcarTodo(fecha){const M=motor(),q=M.slots.find(s=>s.fecha===fecha);if(!q)return;let n=0;for(const it of q.items)if(!it.hecho&&!it.fijo){S.hechos[it.key]=it.planned;n++}save();render();toast(`${n} movimientos marcados ✓`)}
 function marcarPasados(){const M=motor();let n=0;for(const it of M.pendientes){S.hechos[it.key]=it.planned;n++}save();render();toast(`${n} movimientos marcados ✓`)}
+function saltadosHTML(q){if(!q.saltados||!q.saltados.length)return '';return `<div class="grp">Decidiste no hacer</div>${q.saltados.map(s=>`<div class="it"><span class="chk na"></span><div class="c"><b style="text-decoration:line-through;color:var(--muted)">${esc(s.concepto)}</b><small>${$f(s.monto)} se quedan en tu cuenta</small></div><button class="btn ghost sm" onclick="deshacer('${s.key}')">Deshacer</button></div>`).join('')}`}
+function conservar(fn){const y=window.scrollY,ab=[...document.querySelectorAll('details[open]')].map(d=>d.id).filter(Boolean);fn();save();render();ab.forEach(id=>{const d=document.getElementById(id);if(d)d.open=true});window.scrollTo(0,y)}
+function saltar(key){conservar(()=>{S.ajustes[key]={saltar:true}});cerrarModal();toast('Listo: esa plata se queda en tu cuenta')}
+function deshacer(key){conservar(()=>{delete S.ajustes[key]});cerrarModal();toast('Volvió a como estaba')}
+function mover(key,fecha){const it=buscarItem(key);conservar(()=>{if(key.startsWith('d|')){const d=S.deudas.find(x=>x.id===key.slice(2));if(d)d.fecha=fecha}else S.ajustes[key]={mover:fecha}});cerrarModal();toast(`Movido a la quincena del ${fC(fecha)}`)}
+function cambiarPlan(key){const v=+document.getElementById('mp').value;conservar(()=>{S.ajustes[key]={monto:Math.max(0,v||0)}});cerrarModal();toast('Monto cambiado en el plan')}
+function modalItem(key,abrir){
+  const it=buscarItem(key);if(!it)return;const M=motor(),aj=S.ajustes[key],ing=it.tipo==='ingreso';
+  const sigs=M.slots.filter(q=>q.fecha>it.fecha).slice(0,6),todas=M.slots.filter(q=>q.fecha>=hoyISO()||q.fecha>=it.fecha).slice(0,10);
+  const unico=key.startsWith('d|'),puedeMover=!ing&&it.tipo!=='abono'&&!key.startsWith('u|');
+  const op=(t,s,fn,cls='')=>`<button type="button" class="opt ${cls}" onclick="${fn}">${t}${s?`<small>${s}</small>`:''}</button>`;
+  abrirModal(`<h3 id="modal-title">${esc(it.concepto)}</h3><p class="muted" style="margin:-6px 0 14px">${fL(it.fecha)} · ${it.hecho?'hecho por':'planeado'} <b>${$f(it.monto)}</b>${it.movidoDesde?` · lo moviste del ${fC(it.movidoDesde)}`:''}</p>
+  <div class="opts">
+    ${it.hecho?op('Quitar la marca','Vuelve a quedar pendiente',`marcar('${key}',${it.planned});cerrarModal()`):op(`✓ Ya lo ${ing?'recibí':'pagué'}`,`Por ${$f(it.monto)}`,`marcar('${key}',${it.monto});cerrarModal()`,'on')}
+    ${op(`Fue otro monto`,`Lo marco como ${ing?'recibido':'pagado'} con el monto real`,`verPanel('x-real','mm')`)}
+    ${it.tipo==='abono'&&!it.hecho?op('Cambiar el monto del adelanto','Solo para esta quincena',`verPanel('x-plan','mp')`)+op('No voy a hacer este adelanto','La plata se queda en tu cuenta',`saltar('${key}')`):''}
+    ${it.tipo==='gasto'&&!it.hecho&&!key.startsWith('u|')?op('Cambiar el monto solo esta quincena','Por ejemplo, este mes el mercado sale más caro',`verPanel('x-plan','mp')`):''}
+    ${puedeMover&&!it.hecho?op('Moverlo a otra quincena',unico?'Elige cuándo lo vas a pagar':'Pagarlo más adelante',`verPanel('x-mov')`):''}
+    ${aj&&!it.hecho?op('Volver a como estaba','Deshace el cambio que hiciste',`deshacer('${key}')`):''}
+  </div>
+  <form class="fields" id="x-real" hidden style="margin-top:14px" onsubmit="event.preventDefault();guardarMonto('${key}')"><label class="f">¿Cuánto fue de verdad?<input class="in" id="mm" type="number" inputmode="numeric" data-money min="0" step="any" required value="${it.monto}"></label>${ing?'<p class="small muted" style="margin:0">Si no llegó, pon 0.</p>':''}<button class="btn">Guardar como ${ing?'recibido':'pagado'}</button></form>
+  <form class="fields" id="x-plan" hidden style="margin-top:14px" onsubmit="event.preventDefault();cambiarPlan('${key}')"><label class="f">Nuevo monto planeado<input class="in" id="mp" type="number" inputmode="numeric" data-money min="0" step="any" required value="${it.monto}"></label><button class="btn">Cambiar en el plan</button></form>
+  <div id="x-mov" hidden style="margin-top:14px"><div class="small muted" style="margin-bottom:6px">¿A qué quincena lo pasas?</div><div class="opts c2">${(unico?todas:sigs).filter(q=>q.fecha!==it.fecha).map(q=>op(fC(q.fecha),(()=>{const t=totales(q),sob=q.cajaIni+t.ent-t.gas-t.deu-t.aho;return `Ahí te sobran ${$k(sob)}`})(),`mover('${key}','${q.fecha}')`)).join('')}</div></div>
+  <div class="actions"><button type="button" class="btn ghost" onclick="cerrarModal()">Cerrar</button></div>`);
+  if(abrir==='monto')verPanel('x-plan','mp');
+}
+function verPanel(id,foco){['x-real','x-plan','x-mov'].forEach(p=>{const e=document.getElementById(p);if(e)e.hidden=p!==id});const e=document.getElementById(id);if(e)e.scrollIntoView({block:'nearest'});if(foco){const f=document.getElementById(foco);if(f){f.focus();f.select&&f.select()}}}
 function buscarItem(key){for(const q of motor().slots){const it=q.items.find(i=>i.key===key);if(it)return it}return null}
 function modalMonto(key){
   const it=buscarItem(key);if(!it)return;
@@ -523,7 +579,7 @@ function modalMonto(key){
   <p class="small muted" style="margin:0">Al guardar queda marcado como ${it.tipo==='ingreso'?'recibido':'pagado'} con ese monto. El plan de las siguientes quincenas se ajusta solo.${it.tipo==='ingreso'?' Si no llegó, pon 0.':''}</p>
   <div class="actions">${it.hecho?`<button type="button" class="btn ghost" onclick="delete S.hechos['${key}'];save();cerrarModal();render()">Quitar marca</button>`:''}<button type="button" class="btn ghost" onclick="cerrarModal()">Cancelar</button><button class="btn">Guardar</button></div></form>`);
 }
-function guardarMonto(key){S.hechos[key]=+document.getElementById('mm').value||0;save();cerrarModal();render();toast('Guardado ✓')}
+function guardarMonto(key){const v=+document.getElementById('mm').value||0;conservar(()=>{S.hechos[key]=v});cerrarModal();toast('Guardado ✓')}
 
 /* =========================================================
    Vista: HOY
@@ -547,11 +603,10 @@ function vHoy(M){
     ${pendPas.slice(0,5).map(i=>itemRow(i,true)).join('')}${pendPas.length>5?`<button class="link" onclick="ir('plan')">Ver los ${pendPas.length-5} restantes →</button>`:''}</div>`:''}
   ${actual?`<div class="card hero ${pendPas.length?'mt':''}">
     <div class="row between wrap"><div><div class="muted small">${diasHasta(actual.fecha)===0?'Tu quincena es hoy':'Tu próxima quincena'}</div><h2 style="font-size:20px;margin-top:2px">${fL(actual.fecha)}</h2></div>${cuando(actual.fecha)?`<span class="pill" style="background:rgba(255,255,255,.18);color:#fff">${cuando(actual.fecha)}</span>`:''}</div>
-    ${flowHTML(actual)}
-    ${avanceHTML(actual,true)}
-    ${actual.ahorrando?`<div class="small" style="margin-top:8px">🎯 Guardas lo que sobra para pagar <b>${esc(actual.ahorrando.nombre)}</b> completo (te faltan ${$f(actual.ahorrando.falta)}).</div>`:''}</div>
+    ${cuentaHTML(actual,true)}
+    ${avanceHTML(actual,true)}</div>
   <div class="card"><div class="card-h"><h2>Qué hacer el ${fC(actual.fecha)}</h2><button class="btn ghost sm" onclick="marcarTodo('${actual.fecha}')">Marcar todo</button></div>
-    ${itemsAgrupados(actual.items)||'<div class="empty">Nada programado.</div>'}
+    ${itemsAgrupados(actual.items)||'<div class="empty">Nada programado.</div>'}${saltadosHTML(actual)}
     ${sig?`<div class="total" style="margin-top:14px"><span>Siguiente: <b style="font-size:15px">${fC(sig.fecha)}</b> · entra ${$k(totales(sig).ent)}, sale ${$k(totales(sig).sale)}</span><button class="link" onclick="ir('plan','q-${sig.fecha}')">Ver →</button></div>`:''}</div>`:''}
   ${M.alertas.length?`<div class="tip red mt"><div class="ic">!</div><div class="tx"><b>El ${fC(M.alertas[0].fecha)} te faltarían ${$f(M.alertas[0].falta)}</b><p>Revisa tus gastos de esa quincena o mueve un pago. Puedes ajustar el colchón en Quincenas → Ajustes.</p></div><button class="btn ghost sm" onclick="ir('plan','q-${M.alertas[0].fecha}')">Ver</button></div>`:''}
   <div class="grid g3 mt">
@@ -598,8 +653,9 @@ function quincenaHTML(q,actual){
     ${abonos.length?`<div class="small" style="color:var(--violet);font-weight:600">→ ${abonos.map(a=>`${esc(a.concepto.replace(/^(Abono extra a|Pago total de) /,''))} ${$k(a.monto)}`).join(' · ')}</div>`:q.ahorrando?`<div class="small muted">🎯 Guardando para pagar ${esc(q.ahorrando.nombre)} completo</div>`:''}
   </summary><div class="qbody">
     ${q.caja<0?`<div class="tip red" style="margin-bottom:8px"><div class="ic">!</div><div class="tx"><b>Te faltarían ${$f(-q.caja)}</b><p>Baja algún gasto de esta quincena o aumenta tu colchón en Ajustes.</p></div></div>`:''}
+    ${cuentaHTML(q)}
     ${avance(q).h?avanceHTML(q):''}
-    ${itemsAgrupados(q.items)}<div class="row between wrap" style="margin-top:10px"><span class="small muted">Empiezas con ${$f(q.cajaIni)} y terminas con ${$f(q.caja)}</span>${pend?`<button class="btn ghost sm" onclick="marcarTodo('${q.fecha}')">Marcar todo como hecho</button>`:''}</div>
+    ${itemsAgrupados(q.items)}${saltadosHTML(q)}<div class="row between wrap" style="margin-top:10px"><span class="small muted">Empiezas con ${$f(q.cajaIni)} y terminas con ${$f(q.caja)}</span>${pend?`<button class="btn ghost sm" onclick="marcarTodo('${q.fecha}')">Marcar todo como hecho</button>`:''}</div>
   </div></details>`;
 }
 function mesesHTML(M){
@@ -645,7 +701,7 @@ function reiniciar(){
   for(const x of M.ds)x.d.saldo=Math.round(x.real);
   S.deudas=S.deudas.filter(d=>d.saldo>0);
   S.fondo=Math.round(M.fondoReal);S.plan.caja=+document.getElementById('rc').value||0;S.plan.inicio=ini;
-  S.hechos={};S.unaVez=S.unaVez.filter(u=>u.fecha>=ini);S.extras=S.extras.filter(e=>e.fecha>=ini);
+  S.hechos={};S.ajustes={};S.unaVez=S.unaVez.filter(u=>u.fecha>=ini);S.extras=S.extras.filter(e=>e.fecha>=ini);
   save();cerrarModal();render();toast('Plan recalculado desde el '+fC(ini));
 }
 
@@ -710,7 +766,7 @@ function guardarDeuda(id){
   if(id)Object.assign(S.deudas.find(x=>x.id===id),d);else S.deudas.push({id:uid(),...d});
   save();cerrarModal();render();toast('Deuda guardada');
 }
-function borrarDeuda(id){const d=S.deudas.find(x=>x.id===id);if(!d||!confirm(`¿Eliminar "${d.nombre}"? Se borran también sus pagos marcados.`))return;S.deudas=S.deudas.filter(x=>x.id!==id);for(const k of Object.keys(S.hechos))if(k.endsWith('|'+id)||k==='d|'+id)delete S.hechos[k];save();render();toast('Eliminada')}
+function borrarDeuda(id){const d=S.deudas.find(x=>x.id===id);if(!d||!confirm(`¿Eliminar "${d.nombre}"? Se borran también sus pagos marcados.`))return;S.deudas=S.deudas.filter(x=>x.id!==id);for(const o of [S.hechos,S.ajustes])for(const k of Object.keys(o))if(k.endsWith('|'+id)||k==='d|'+id)delete o[k];save();render();toast('Eliminada')}
 
 /* =========================================================
    Vista: MI DINERO
