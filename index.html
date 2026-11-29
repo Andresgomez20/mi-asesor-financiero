@@ -244,7 +244,7 @@ details.sec[open]>summary{margin-bottom:12px}
   h1{font-size:23px}
   .kpi .val{font-size:19px}
   .mobile-nav{display:flex;position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);justify-content:space-around;padding:6px 4px calc(6px + env(safe-area-inset-bottom));z-index:40}
-  .mobile-nav button{flex-direction:column;gap:2px;font-size:11px;padding:6px 2px;min-width:0;flex:1;align-items:center;text-align:center}
+  .mobile-nav button{flex-direction:column;gap:2px;font-size:10.5px;padding:6px 2px;min-width:0;flex:1;align-items:center;text-align:center}
   .toast{bottom:calc(92px + env(safe-area-inset-bottom))}
   .modal-bg{align-items:flex-end;padding:0}
   .modal{border-radius:20px 20px 0 0;max-height:92dvh;padding-bottom:calc(22px + env(safe-area-inset-bottom))}
@@ -268,6 +268,7 @@ details.sec[open]>summary{margin-bottom:12px}
   <main id="main" tabindex="-1">
     <section class="view" id="v-hoy"></section>
     <section class="view" id="v-plan"></section>
+    <section class="view" id="v-colchon"></section>
     <section class="view" id="v-deudas"></section>
     <section class="view" id="v-dinero"></section>
     <section class="view" id="v-mas"></section>
@@ -318,7 +319,7 @@ function proxSlot(desde=hoyISO()){return genSlots(desde,1)[0].fecha}
 /* =========================================================
    Datos
    ========================================================= */
-const DEF={v:2,ingresos:[],gastos:[],deudas:[],unaVez:[],extras:[],hechos:{},ajustes:{},fondo:0,
+const DEF={v:2,ingresos:[],gastos:[],deudas:[],unaVez:[],extras:[],imprevistos:[],hechos:{},ajustes:{},fondo:0,
   plan:{inicio:'',caja:0,colchon:0,ahorroQ:0,estrategia:'avalancha',adelantar:true},metaExtra:300000,ideas:{}};
 function migrar(o){
   if(!o||typeof o!=='object')return clone(DEF);
@@ -338,6 +339,7 @@ function migrar(o){
   }
   if(!s.plan.inicio)s.plan.inicio=proxSlot();
   if(!s.ajustes||typeof s.ajustes!=='object')s.ajustes={};
+  if(!Array.isArray(s.imprevistos))s.imprevistos=[];
   if(!s.plan.colchonOk){if(!(+s.plan.colchon))s.plan.colchon=colchonRecomendado(s);s.plan.colchonOk=true}
   return s;
 }
@@ -384,6 +386,8 @@ function motor(cfg={}){
       (u.gastos||[]).forEach((g,k)=>{if(+g.m>0){const it=add(`u|${u.id}|${k}`,g.fondo?'ahorro':'gasto',`${u.nombre}: ${g.n||'Gasto'}`,+g.m);if(it&&g.fondo&&it.aplica)fondo+=it.monto;if(it&&g.fondo&&it.hecho)fondoReal+=it.monto}})}
     // 3. Ingresos extra ya recibidos (festivos, ventas)
     for(const e of S.extras)if(slotIn(e.fecha)===q.fecha){items.push({key:'x|'+e.id,tipo:'ingreso',concepto:e.desc,monto:+e.monto,planned:+e.monto,hecho:true,aplica:true,fijo:true,nota:'Ingreso extra recibido',fecha:q.fecha});caja+=+e.monto}
+    // 3b. Gastos imprevistos que ya hiciste (salen de la quincena en que los gastaste)
+    for(const g of S.imprevistos)if(slotOf(g.fecha)===q.fecha){items.push({key:'y|'+g.id,tipo:'gasto',imprevisto:true,concepto:g.desc,monto:+g.monto,planned:+g.monto,hecho:true,aplica:true,fijo:true,nota:`Imprevisto · ${fC(g.fecha)}`,fecha:q.fecha});caja-=+g.monto}
     // 4. Gastos fijos
     for(const g of S.gastos)if(g.frec==='quincenal'||+g.dia===q.s)add(`${q.fecha}|g|${g.id}`,'gasto',g.nombre,+g.monto);
     // 4b. Pagos que moviste desde una quincena anterior
@@ -464,11 +468,12 @@ const ICON={
   plan:'<rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M7.5 14h3M13.5 14h3M7.5 17.5h3"/>',
   deudas:'<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6.5 15h4"/>',
   dinero:'<path d="M12 2v20M17 6.5C17 4.6 14.8 3.5 12 3.5S7 4.7 7 6.8c0 4.7 10 2.6 10 7.4 0 2.2-2.3 3.4-5 3.4s-5.2-1.2-5.2-3.3"/>',
+  colchon:'<path d="M12 3 4 6v5c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10V6z"/><path d="m9 12 2 2 4-4"/>',
   mas:'<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
   edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/>',del:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',down:'<path d="m6 9 6 6 6-6"/>',
 };
 const ico=n=>`<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[n]}</svg>`;
-const VIEWS=[['hoy','Hoy'],['plan','Quincenas'],['deudas','Deudas'],['dinero','Mi dinero'],['mas','Más']];
+const VIEWS=[['hoy','Hoy'],['plan','Quincenas'],['colchon','Colchón'],['deudas','Deudas'],['dinero','Mi dinero'],['mas','Más']];
 let vista=(location.hash.slice(1).split('/')[0])||'hoy';if(!VIEWS.some(v=>v[0]===vista))vista='hoy';
 function renderNav(){
   const h=VIEWS.map(([k,t])=>`<button class="${vista===k?'on':''}" ${vista===k?'aria-current="page"':''} onclick="ir('${k}')">${ico(k)}<span>${t}</span></button>`).join('');
@@ -479,7 +484,7 @@ function render(){
   renderNav();
   document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+vista));
   const M=motor();
-  ({hoy:vHoy,plan:vPlan,deudas:vDeudas,dinero:vDinero,mas:vMas})[vista](M);
+  ({hoy:vHoy,plan:vPlan,colchon:vColchon,deudas:vDeudas,dinero:vDinero,mas:vMas})[vista](M);
   pintarMontos();
 }
 
@@ -494,7 +499,7 @@ function itemRow(it,conTipo){
   return `<div class="it ${h?'hecho':''} ${it.tipo==='abono'?'abono':''}">
     ${it.fijo?'<span class="chk on" aria-hidden="true">✓</span>':`<button class="chk ${h?'on':''}" role="checkbox" aria-checked="${h}" aria-label="${esc(it.concepto)}: ${h?'marcado como '+verbo:'marcar como '+verbo}" onclick="marcar('${it.key}',${it.planned})">${h?'✓':''}</button>`}
     <div class="c" ${it.fijo?'':`role="button" tabindex="0" style="cursor:pointer" onclick="modalItem('${it.key}')" onkeydown="if(event.key==='Enter')modalItem('${it.key}')"`}><b>${esc(it.concepto)}</b><small>${conTipo?`<span class="pill ${tc}" style="font-size:11px;padding:1px 7px">${tn}</span> ${fC(it.fecha)} · `:''}${venc?'<span class="pill red" style="font-size:11px;padding:1px 7px">Sin marcar</span> ':''}${it.nota?esc(it.nota):''}${cambiado?` · planeado ${$f(it.planned)}`:''}${it.ajustado&&!h?' · monto cambiado':''}</small>${it.tipo==='abono'&&!h&&!it.fijo?`<div class="row" style="gap:6px;margin-top:6px"><button class="btn ghost sm" onclick="event.stopPropagation();saltar('${it.key}')">No lo voy a hacer</button><button class="btn ghost sm" onclick="event.stopPropagation();modalItem('${it.key}','monto')">Otro monto</button></div>`:''}</div>
-    ${it.fijo?`<span class="m static ${'pos'}">+${$f(it.monto)}</span>`:`<button class="m ${it.tipo==='ingreso'?'pos':''}" aria-label="Opciones de ${esc(it.concepto)}" onclick="modalItem('${it.key}')">${it.tipo==='ingreso'?'+':'−'}${$f(it.monto)}</button>`}</div>`;
+    ${it.fijo?`<span class="m static ${it.tipo==='ingreso'?'pos':''}">${it.tipo==='ingreso'?'+':'−'}${$f(it.monto)}</span>`:`<button class="m ${it.tipo==='ingreso'?'pos':''}" aria-label="Opciones de ${esc(it.concepto)}" onclick="modalItem('${it.key}')">${it.tipo==='ingreso'?'+':'−'}${$f(it.monto)}</button>`}</div>`;
 }
 const ORDEN_G=[['ingreso','Te entra'],['gasto','Gastos'],['deuda','Deudas'],['interes','Intereses'],['ahorro','Ahorro'],['abono','Adelantos sugeridos · opcionales']];
 function itemsAgrupados(items){
@@ -503,11 +508,12 @@ function itemsAgrupados(items){
 function totales(q){
   q={...q,items:q.items.filter(i=>i.aplica)}; // lo pasado sin marcar no cuenta
   const ent=sum(q.items.filter(i=>i.tipo==='ingreso'),i=>i.monto);
-  const gas=sum(q.items.filter(i=>i.tipo==='gasto'),i=>i.monto);
+  const gas=sum(q.items.filter(i=>i.tipo==='gasto'&&!i.imprevisto),i=>i.monto);
+  const imp=sum(q.items.filter(i=>i.imprevisto),i=>i.monto);
   const deu=sum(q.items.filter(i=>i.tipo==='deuda'||i.tipo==='interes'),i=>i.monto);
   const abo=sum(q.items.filter(i=>i.tipo==='abono'),i=>i.monto);
   const aho=sum(q.items.filter(i=>i.tipo==='ahorro'),i=>i.monto);
-  return {ent,gas,deu,abo,aho,sale:gas+deu+abo+aho};
+  return {ent,gas,imp,deu,abo,aho,sale:gas+imp+deu+abo+aho};
 }
 function avance(q){
   const its=q.items.filter(i=>!i.fijo),ing=q.items.filter(i=>i.tipo==='ingreso'),sal=q.items.filter(i=>i.tipo!=='ingreso');
@@ -525,7 +531,7 @@ function avanceHTML(q,claro){const a=avance(q);if(!a.n)return '';const pct=Math.
     <div style="grid-column:span 2"><div class="l">Deberías tener en tu cuenta ahora</div><div class="v ${a.ahora<0?'neg':''}">${$f(a.ahora)}</div><div class="l">${$f(q.cajaIni)} con que empezaste + ${$f(a.rec)} recibido − ${$f(a.pag)} pagado${a.ahora<0?'. Revisa que hayas marcado tus ingresos':''}</div></div>
   </div></div>`}
 function cuentaHTML(q,claro){
-  const t=totales(q),sobra=q.cajaIni+t.ent-t.gas-t.deu-t.aho,bc=claro?'border-color:rgba(255,255,255,.18)':'';
+  const t=totales(q),sobra=q.cajaIni+t.ent-t.gas-t.imp-t.deu-t.aho,bc=claro?'border-color:rgba(255,255,255,.18)':'';
   const det=(lista,signo)=>lista.map(i=>`<div class="lr-i"><span>${esc(i.concepto)}${i.hecho?' ✓':''}</span><span class="num">${signo}${$f(i.monto)}</span></div>`).join('');
   const fila=(lbl,monto,lista,signo,c='')=>lista&&lista.length?`<details class="lr" style="${bc}"><summary><span>${lbl} <span class="lr-n">${lista.length} ▾</span></span><span class="num ${c}">${signo}${$f(monto)}</span></summary>${det(lista,signo)}</details>`:'';
   const tot=(lbl,v,sub)=>`<div class="lr tot" style="${bc}"><div class="row between"><span>${lbl}</span><span class="num ${v<0&&!claro?'neg':''}">${$f(v)}</span></div>${sub?`<div class="lr-sub">${sub}</div>`:''}</div>`;
@@ -535,13 +541,15 @@ function cuentaHTML(q,claro){
   return `${noCuentan?`<div class="small" style="margin-top:10px;${claro?'':'color:var(--red)'}">⚠️ ${noCuentan} movimiento${noCuentan>1?'s':''} sin marcar no se cuentan en esta cuenta. Márcalos si ya pasaron.</div>`:''}<div class="cuenta" style="margin-top:12px">
     <div class="lr" style="${bc}"><div class="row between"><span>Empiezas con</span><span class="num">${$f(q.cajaIni)}</span></div><div class="lr-sub">${origen}</div></div>
     ${fila('+ Te entra',t.ent,de('ingreso'),'+',claro?'':'pos')}
-    ${fila('− Gastos fijos',t.gas,de('gasto'),'−')}
+    ${fila('− Gastos fijos',t.gas,de('gasto').filter(i=>!i.imprevisto),'−')}
+    ${fila('− Imprevistos',t.imp,de('gasto').filter(i=>i.imprevisto),'−')}
     ${fila('− Cuotas y pagos de deudas',t.deu,de(['deuda','interes']),'−')}
     ${fila('− Ahorro',t.aho,de('ahorro'),'−')}
-    ${tot('= Te sobra',sobra,`${$f(q.cajaIni)} + ${$f(t.ent)} − ${$f(t.gas+t.deu+t.aho)}`)}
+    ${tot('= Te sobra',sobra,`${$f(q.cajaIni)} + ${$f(t.ent)} − ${$f(t.gas+t.imp+t.deu+t.aho)}`)}
     ${fila('− Adelantos a deudas (opcional)',t.abo,de('abono'),'−')}
     ${t.abo?tot('= Te queda si haces los adelantos',q.caja,`${$f(sobra)} − ${$f(t.abo)}. Pasa a la siguiente quincena.`):tot('= Te queda',q.caja,'Pasa a la siguiente quincena.')}
-  </div>${S.plan.colchon?`<div class="small" style="margin-top:8px;${claro?'opacity:.9':'color:var(--muted)'}">🛟 ${q.caja>=S.plan.colchon-500?`Incluye tu colchón de ${$f(S.plan.colchon)} para imprevistos: el plan nunca lo usa para adelantos.`:`Te quedas por debajo de tu colchón de ${$f(S.plan.colchon)} (faltan ${$f(S.plan.colchon-q.caja)}). Esta quincena no se sugieren adelantos.`}</div>`:''}${t.abo?`<div class="small" style="margin-top:6px;${claro?'opacity:.85':'color:var(--muted)'}">Si no haces los adelantos, te quedan ${$f(sobra)}.</div>`:''}${q.ahorrando?`<div class="small" style="margin-top:6px;${claro?'opacity:.9':''}">🎯 Lo que sobra se guarda para pagar <b>${esc(q.ahorrando.nombre)}</b> completo (te faltan ${$f(q.ahorrando.falta)}).</div>`:''}`;
+  </div>${S.plan.colchon?`<div class="small" style="margin-top:8px;${claro?'opacity:.9':'color:var(--muted)'}">🛟 ${q.caja>=S.plan.colchon-500?`De lo que te queda, ${$f(S.plan.colchon)} son tu <b>colchón para imprevistos</b>. No tienes que hacer nada: el plan simplemente no los usa para adelantar deudas.`:`Te quedas ${$f(S.plan.colchon-q.caja)} por debajo de tu colchón para imprevistos (${$f(S.plan.colchon)}). Por eso esta quincena no se sugieren adelantos; el plan lo vuelve a llenar primero.`}
+    <div class="row wrap" style="gap:6px;margin-top:6px"><button class="btn ${claro?'':'ghost'} sm" style="${claro?'background:rgba(255,255,255,.18)':''}" onclick="modalImprevisto()">Tuve un gasto imprevisto</button><button class="btn ${claro?'':'ghost'} sm" style="${claro?'background:rgba(255,255,255,.18)':''}" onclick="ir('colchon')">Ver mi colchón</button></div></div>`:''}${t.abo?`<div class="small" style="margin-top:6px;${claro?'opacity:.85':'color:var(--muted)'}">Si no haces los adelantos, te quedan ${$f(sobra)}.</div>`:''}${q.ahorrando?`<div class="small" style="margin-top:6px;${claro?'opacity:.9':''}">🎯 Lo que sobra se guarda para pagar <b>${esc(q.ahorrando.nombre)}</b> completo (te faltan ${$f(q.ahorrando.falta)}).</div>`:''}`;
 }
 function flowHTML(q){const t=totales(q);return `<div class="flow">
   <div><div class="l">Te entra</div><div class="v pos">+${$k(t.ent)}</div></div>
@@ -584,7 +592,7 @@ function modalItem(key,abrir){
   </div>
   <form class="fields" id="x-real" hidden style="margin-top:14px" onsubmit="event.preventDefault();guardarMonto('${key}')"><label class="f">¿Cuánto fue de verdad?<input class="in" id="mm" type="number" inputmode="numeric" data-money min="0" step="any" required value="${it.monto}"></label>${ing?'<p class="small muted" style="margin:0">Si no llegó, pon 0.</p>':''}<button class="btn">Guardar como ${ing?'recibido':'pagado'}</button></form>
   <form class="fields" id="x-plan" hidden style="margin-top:14px" onsubmit="event.preventDefault();cambiarPlan('${key}')"><label class="f">Nuevo monto planeado<input class="in" id="mp" type="number" inputmode="numeric" data-money min="0" step="any" required value="${it.monto}"></label><button class="btn">Cambiar en el plan</button></form>
-  <div id="x-mov" hidden style="margin-top:14px"><div class="small muted" style="margin-bottom:6px">¿A qué quincena lo pasas?</div><div class="opts c2">${(unico?todas:sigs).filter(q=>q.fecha!==it.fecha).map(q=>op(fC(q.fecha),(()=>{const t=totales(q),sob=q.cajaIni+t.ent-t.gas-t.deu-t.aho;return `Ahí te sobran ${$k(sob)}`})(),`mover('${key}','${q.fecha}')`)).join('')}</div></div>
+  <div id="x-mov" hidden style="margin-top:14px"><div class="small muted" style="margin-bottom:6px">¿A qué quincena lo pasas?</div><div class="opts c2">${(unico?todas:sigs).filter(q=>q.fecha!==it.fecha).map(q=>op(fC(q.fecha),(()=>{const t=totales(q),sob=q.cajaIni+t.ent-t.gas-t.imp-t.deu-t.aho;return `Ahí te sobran ${$k(sob)}`})(),`mover('${key}','${q.fecha}')`)).join('')}</div></div>
   <div class="actions"><button type="button" class="btn ghost" onclick="cerrarModal()">Cerrar</button></div>`);
   if(abrir==='monto')verPanel('x-plan','mp');
 }
@@ -626,6 +634,7 @@ function vHoy(M){
     ${avanceHTML(actual,true)}</div>
   <div class="card"><div class="card-h"><h2>Qué hacer el ${fC(actual.fecha)}</h2><button class="btn ghost sm" onclick="marcarTodo('${actual.fecha}')">Marcar todo</button></div>
     ${itemsAgrupados(actual.items)||'<div class="empty">Nada programado.</div>'}${saltadosHTML(actual)}
+    <div class="row wrap" style="gap:8px;margin-top:12px"><button class="btn ghost sm" onclick="modalImprevisto()">− Tuve un gasto imprevisto</button><button class="btn ghost sm" onclick="modalExtra()">+ Me entró plata extra</button></div>
     ${sig?`<div class="total" style="margin-top:14px"><span>Siguiente: <b style="font-size:15px">${fC(sig.fecha)}</b> · entra ${$k(totales(sig).ent)}, sale ${$k(totales(sig).sale)}</span><button class="link" onclick="ir('plan','q-${sig.fecha}')">Ver →</button></div>`:''}</div>`:''}
   ${!M.alertas.length&&M.bajos.length?`<div class="tip amber mt"><div class="ic">🛟</div><div class="tx"><b>${M.bajos.length===1?'Una quincena queda':`${M.bajos.length} quincenas quedan`} por debajo de tu colchón</b><p>La primera es el ${fC(M.bajos[0].fecha)}: te quedarían ${$f(M.bajos[0].caja)}. Es por pagos obligatorios; en esas quincenas no se sugieren adelantos.</p></div></div>`:''}
   ${M.alertas.length?`<div class="tip red mt"><div class="ic">!</div><div class="tx"><b>El ${fC(M.alertas[0].fecha)} te faltarían ${$f(M.alertas[0].falta)}</b><p>Revisa tus gastos de esa quincena o mueve un pago. Puedes ajustar el colchón en Quincenas → Ajustes.</p></div><button class="btn ghost sm" onclick="ir('plan','q-${M.alertas[0].fecha}')">Ver</button></div>`:''}
@@ -634,6 +643,7 @@ function vHoy(M){
     <div class="card kpi"><div class="lbl">Quedas libre de deudas</div><div class="val">${!M.ds.length||!r.deuda?'¡Ya! 🎉':M.fin?fMes(M.fin):'Revisa tu plan'}</div><div class="hint">${M.fin&&r.deuda?`El ${fC(M.fin)}, si cumples el plan`:M.ok?'':'Con estos números no terminas'}</div></div>
     <div class="card kpi"><div class="lbl">Fondo de emergencia</div><div class="val">${$f(r.fondo)}</div><div class="hint">${r.fondoMeses.toFixed(1).replace('.',',')} meses de gastos básicos</div></div>
   </div>
+  ${S.plan.colchon?(()=>{const E=estadoColchon(M);return `<div class="card"><div class="card-h"><div><h2>🛟 Tu colchón</h2><div class="small muted">${E.ahora>=E.meta-500?`Completo: ${$f(E.meta)} para imprevistos`:`Tienes ${$f(Math.max(0,E.ahora))} de ${$f(E.meta)}${E.llena?' · se llena el '+fC(E.llena.fecha):''}`}</div></div><button class="btn ghost sm" onclick="ir('colchon')">Ver</button></div><div class="bar"><i style="width:${Math.min(100,E.pct)}%"></i></div></div>`})():''}
   ${tips.length?`<div class="card"><div class="card-h"><h2>Te recomiendo</h2><button class="btn ghost sm" onclick="ir('mas','sec-asesor')">Ver todo</button></div><div class="stack">${tips.map(tipHTML).join('')}</div></div>`:''}
   ${unaVezCTA(M)}`;
 }
@@ -686,6 +696,7 @@ function mesesHTML(M){
     return `<div class="card month"><div class="card-h"><h2>${fMes(m)}</h2><span class="small muted">Debes al final: <b style="color:var(--ink)">${$f(fin.deuda)}</b></span></div>
       <div class="mrow"><span>Te entra</span><b class="pos num">+${$f(s('ent'))}</b></div>
       <div class="mrow"><span>Gastos fijos</span><b class="num">−${$f(s('gas'))}</b></div>
+      ${s('imp')?`<div class="mrow"><span>Imprevistos</span><b class="num">−${$f(s('imp'))}</b></div>`:''}
       <div class="mrow"><span>Cuotas, intereses y pagos de deudas</span><b class="num">−${$f(s('deu'))}</b></div>
       ${s('abo')?`<div class="mrow"><span>Adelantos a deudas</span><b class="num" style="color:var(--violet)">−${$f(s('abo'))}</b></div>`:''}
       ${s('aho')?`<div class="mrow"><span>Ahorro</span><b class="num">−${$f(s('aho'))}</b></div>`:''}
@@ -700,10 +711,8 @@ function ajustesHTML(M){
       <div class="opts c2"><button class="opt ${P.estrategia!=='bola'?'on':''}" onclick="setPlan('estrategia','avalancha')">🏔 La más cara primero<small>Avalancha · ${A.fin?'libre '+fC(A.fin):'—'} · intereses ${$k(A.interesTot)}</small></button>
       <button class="opt ${P.estrategia==='bola'?'on':''}" onclick="setPlan('estrategia','bola')">⛄ La más pequeña primero<small>Bola de nieve · ${B.fin?'libre '+fC(B.fin):'—'} · intereses ${$k(B.interesTot)}</small></button></div></div>
     <label class="sw"><span><b style="color:var(--ink)">Usar lo que sobra para adelantar deudas</b><br><span class="small muted">Cada quincena, lo que quede después de pagar todo va a la deuda prioritaria.</span></span><input type="checkbox" ${P.adelantar?'checked':''} onchange="setPlan('adelantar',this.checked)"></label>
-    <div><b>🛟 Colchón para imprevistos</b><div class="small muted" style="margin:2px 0 8px">Plata que siempre queda en tu cuenta. El plan nunca la usa para adelantar deudas. Te recomiendo ${$f(colchonRecomendado())} (10% de lo que te entra al mes).</div>
-      <div class="sugs">${[200000,300000,500000,800000,1000000].map(v=>`<button style="${+P.colchon===v?'border-style:solid;border-color:var(--brand);color:var(--brand-ink);font-weight:600':''}" onclick="setPlan('colchon',${v})">${$k(v)}</button>`).join('')}</div></div>
-    <div class="grid g3" style="gap:12px">
-      <label class="f">Colchón para imprevistos<input class="in" type="number" inputmode="numeric" data-money min="0" step="10000" value="${P.colchon||''}" placeholder="0" onchange="setPlan('colchon',+this.value||0)"></label>
+    <div class="total" style="margin:0"><span>🛟 Colchón para imprevistos: <b style="font-size:15px">${$f(P.colchon)}</b></span><button class="btn ghost sm" onclick="ir('colchon')">Cambiar</button></div>
+    <div class="grid g2" style="gap:12px">
       <label class="f">Ahorro fijo cada quincena<input class="in" type="number" inputmode="numeric" data-money min="0" step="10000" value="${P.ahorroQ||''}" placeholder="0" onchange="setPlan('ahorroQ',+this.value||0)"></label>
       <label class="f">Plata que tienes antes de empezar<input class="in" type="number" inputmode="numeric" data-money min="0" step="10000" value="${P.caja||''}" placeholder="0" onchange="setPlan('caja',+this.value||0)"></label>
     </div>
@@ -723,9 +732,50 @@ function reiniciar(){
   for(const x of M.ds)x.d.saldo=Math.round(x.real);
   S.deudas=S.deudas.filter(d=>d.saldo>0);
   S.fondo=Math.round(M.fondoReal);S.plan.caja=+document.getElementById('rc').value||0;S.plan.inicio=ini;
-  S.hechos={};S.ajustes={};S.unaVez=S.unaVez.filter(u=>u.fecha>=ini);S.extras=S.extras.filter(e=>e.fecha>=ini);
+  S.hechos={};S.ajustes={};S.unaVez=S.unaVez.filter(u=>u.fecha>=ini);S.extras=S.extras.filter(e=>e.fecha>=ini);S.imprevistos=S.imprevistos.filter(g=>g.fecha>=ini);
   save();cerrarModal();render();toast('Plan recalculado desde el '+fC(ini));
 }
+
+/* =========================================================
+   Vista: COLCHÓN para imprevistos
+   ========================================================= */
+function estadoColchon(M){
+  const hoy=hoyISO(),meta=+S.plan.colchon||0;
+  const pasadas=M.slots.filter(q=>q.fecha<=hoy),act=M.slots.find(q=>q.fecha>=hoy)||M.slots[M.slots.length-1];
+  // lo que deberías tener hoy: lo que quedó de la última quincena que ya pasó, o lo que llevas de la actual
+  const base=pasadas.length?pasadas[pasadas.length-1]:null;
+  let ahora=base?base.caja:(+S.plan.caja||0);
+  if(act&&act.fecha===hoy){const a=avance(act);ahora=a.ahora}
+  const enColchon=Math.max(0,Math.min(meta,ahora));
+  const llena=M.slots.find(q=>q.fecha>=hoy&&q.caja>=meta-500);
+  const bajas=M.slots.filter(q=>q.fecha>=hoy&&q.caja<meta-500);
+  return {meta,ahora,enColchon,pct:meta?enColchon/meta*100:0,llena,bajas,act};
+}
+function vColchon(M){
+  const E=estadoColchon(M),P=S.plan,el=document.getElementById('v-colchon'),rec=colchonRecomendado();
+  const usado=sum(S.imprevistos.filter(g=>g.fecha.slice(0,7)===hoyISO().slice(0,7)),g=>g.monto);
+  const prox=M.slots.filter(q=>q.fecha>=hoyISO()).slice(0,8);
+  el.innerHTML=`<h1>Tu colchón para imprevistos</h1><p class="sub">Plata que siempre queda en tu cuenta para una emergencia. El plan nunca la usa para adelantar deudas.</p>
+  <div class="card hero">
+    <div class="row between wrap"><div><div class="muted small">Quieres tener siempre</div><div style="font-size:26px;font-weight:700">${$f(E.meta)}</div></div>
+    <span class="pill" style="background:rgba(255,255,255,.18);color:#fff">${!E.meta?'Sin colchón':E.ahora>=E.meta-500?'Completo ✓':'Por llenar'}</span></div>
+    <div class="bar" style="margin:14px 0 8px;background:rgba(255,255,255,.25);height:12px"><i style="width:${Math.min(100,E.pct)}%;background:#fff"></i></div>
+    <div class="row between small"><span>Hoy deberías tener <b>${$f(E.ahora)}</b> en tu cuenta</span><span>${Math.round(E.pct)}%</span></div>
+    <div class="small" style="margin-top:6px;opacity:.9">${!E.meta?'Elige abajo cuánto quieres guardar.':E.ahora>=E.meta-500?`De eso, ${$f(E.meta)} son tu colchón. Lo demás es plata del plan de esta quincena.`:E.llena?`Te faltan ${$f(E.meta-E.ahora)}. Se vuelve a llenar el <b>${fC(E.llena.fecha)}</b>, antes de sugerirte adelantos.`:'Con tus números no se alcanza a llenar: baja el monto o revisa tus gastos.'}</div>
+    <div class="row wrap" style="gap:8px;margin-top:14px"><button class="btn" style="background:#fff;color:#076547" onclick="modalImprevisto()">Usé plata del colchón</button></div>
+  </div>
+  <div class="card"><h2>¿Cuánto quieres tener siempre?</h2><p class="small muted" style="margin:4px 0 10px">Te recomiendo ${$f(rec)}: el 10% de lo que te entra al mes. Entre más alto, más tranquilo, pero las deudas se pagan un poco más despacio.</p>
+    <div class="opts c3">${[200000,300000,500000,800000,1000000,rec].filter((v,i,a)=>a.indexOf(v)===i).sort((a,b)=>a-b).map(v=>{const T=motor({plan:{colchon:v}});return `<button class="opt ${+P.colchon===v?'on':''}" onclick="setColchon(${v})">${$f(v)}${v===rec?' ⭐':''}<small>${T.fin?'Libre de deudas '+fC(T.fin):'No terminas'}</small></button>`}).join('')}</div>
+    <label class="f" style="margin-top:12px">Otro monto<input class="in" type="number" inputmode="numeric" data-money min="0" step="10000" value="${P.colchon||''}" placeholder="0" onchange="setColchon(+this.value||0)"></label></div>
+  <div class="card"><div class="card-h"><div><h2>Lo que has usado</h2><div class="small muted">${usado?`Este mes: ${$f(usado)}`:'Registra aquí cada gasto que no estaba en el plan.'}</div></div><button class="btn ghost sm" onclick="modalImprevisto()">+ Registrar</button></div>
+    ${S.imprevistos.length?S.imprevistos.slice().sort((a,b)=>b.fecha.localeCompare(a.fecha)).map(g=>`<div class="it"><div class="c"><b>${esc(g.desc)}</b><small>${fCY(g.fecha)} · salió de la quincena del ${fC(M.slotOf(g.fecha))}</small></div><span class="num" style="font-weight:700">−${$f(g.monto)}</span><button class="icon-btn" aria-label="Editar ${esc(g.desc)}" onclick="modalImprevisto('${g.id}')">${ico('edit')}</button><button class="icon-btn" aria-label="Eliminar ${esc(g.desc)}" onclick="borrarImprevisto('${g.id}')">${ico('del')}</button></div>`).join(''):'<div class="empty" style="padding:16px">No has tenido imprevistos. 🙌</div>'}</div>
+  <div class="card"><h2>Cómo va tu colchón en las próximas quincenas</h2><p class="small muted" style="margin:4px 0 10px">Lo que te queda al final de cada quincena. La línea es tu colchón.</p>
+    ${prox.map(q=>{const max=Math.max(E.meta*2,...prox.map(x=>x.caja),1),w=Math.max(0,q.caja)/max*100,m=E.meta/max*100,ok=q.caja>=E.meta-500;
+      return `<div style="margin:10px 0"><div class="row between small"><span>${fC(q.fecha)}</span><b class="num ${ok?'':'neg'}">${$f(q.caja)}</b></div><div style="position:relative;height:10px;background:var(--line);border-radius:99px;margin-top:4px"><i style="position:absolute;left:0;top:0;bottom:0;width:${w}%;background:${ok?'var(--brand)':'var(--amber)'};border-radius:99px"></i><i style="position:absolute;top:-3px;bottom:-3px;left:${m}%;width:2px;background:var(--ink);opacity:.5"></i></div></div>`}).join('')}
+    <p class="small muted" style="margin-top:8px">En las quincenas en amarillo, los pagos obligatorios te dejan por debajo del colchón. En esas no se sugieren adelantos.</p></div>
+  <p class="disc">El colchón es distinto al ahorro: el colchón es para usarlo si pasa algo y volverlo a llenar. Si quieres guardar plata para largo plazo, pon un "ahorro fijo cada quincena" en Quincenas → Ajustes.</p>`;
+}
+function setColchon(v){S.plan.colchon=v;S.plan.colchonOk=true;save();render();toast(`Colchón: ${$f(v)}`)}
 
 /* =========================================================
    Vista: DEUDAS
@@ -885,6 +935,17 @@ function modalExtra(){
   <p class="small muted" style="margin:0">Se suma a tu siguiente quincena. Si tienes activado "adelantar deudas", el plan lo abona solo a la deuda prioritaria.</p>
   <div class="actions"><button type="button" class="btn ghost" onclick="cerrarModal()">Cancelar</button><button class="btn">Guardar</button></div></form>`);
 }
+function modalImprevisto(id){
+  const g=id?S.imprevistos.find(x=>x.id===id):null;
+  abrirModal(`<h3 id="modal-title">${g?'Editar':'Registrar'} gasto imprevisto</h3><p class="muted small" style="margin:-6px 0 12px">Algo que no estaba en el plan: una cita médica, un arreglo, una emergencia. Sale de lo que tienes (tu colchón de ${$f(S.plan.colchon)}) y el plan se reajusta solo: primero vuelve a llenar el colchón y después sigue con las deudas.</p>
+  <form class="fields" onsubmit="event.preventDefault();guardarImprevisto('${g?g.id:''}')">
+  <label class="f">¿En qué fue?<input class="in" id="y-d" required autocomplete="off" value="${g?esc(g.desc):''}" placeholder="Ej: Medicamentos, arreglo de la moto…"></label>
+  <div class="grid g2" style="gap:12px"><label class="f">¿Cuánto?<input class="in" id="y-m" type="number" inputmode="numeric" data-money min="1" step="any" required value="${g?g.monto:''}"></label><label class="f">¿Cuándo?<input class="in" id="y-f" type="date" value="${g?g.fecha:hoyISO()}" required></label></div>
+  <div class="actions"><button type="button" class="btn ghost" onclick="cerrarModal()">Cancelar</button><button class="btn">Guardar</button></div></form>`);
+}
+function guardarImprevisto(id){const v=k=>document.getElementById(k).value,m=+v('y-m')||0,o={desc:v('y-d').trim(),monto:m,fecha:v('y-f')};if(id)Object.assign(S.imprevistos.find(x=>x.id===id),o);else S.imprevistos.push({id:uid(),...o});save();cerrarModal();render();
+  const M=motor(),q=M.slots.find(s=>s.fecha===M.slotOf(v('y-f')||hoyISO()));toast(q&&q.caja<S.plan.colchon?`Registrado. Tu colchón quedó en ${$f(Math.max(0,q.caja))}: el plan lo vuelve a llenar.`:'Registrado. El plan se reajustó.')}
+function borrarImprevisto(id){if(!confirm('¿Eliminar este gasto imprevisto?'))return;S.imprevistos=S.imprevistos.filter(g=>g.id!==id);save();render()}
 function guardarExtra(){const v=id=>document.getElementById(id).value;S.extras.push({id:uid(),desc:v('e-d').trim(),monto:+v('e-m')||0,fecha:v('e-f')});save();cerrarModal();render();toast('Ingreso extra registrado 💪')}
 function borrarExtra(id){if(!confirm('¿Eliminar este ingreso extra?'))return;S.extras=S.extras.filter(e=>e.id!==id);save();render()}
 function borrarUnaVez(id){const u=S.unaVez.find(x=>x.id===id);if(!u||!confirm(`¿Quitar "${u.nombre}" del plan?`))return;S.unaVez=S.unaVez.filter(x=>x.id!==id);for(const k of Object.keys(S.hechos))if(k.startsWith('u|'+id))delete S.hechos[k];save();render()}
@@ -979,7 +1040,7 @@ function consejos(M,r){
   const out=[];const act=M.ds.filter(x=>x.real>0.5);
   if(!S.ingresos.length)out.push({n:'amber',i:'➕',t:'Agrega tus ingresos',p:'Con lo que te entra el 15 y el 30 armo tu plan quincena por quincena.',a:['Agregar','dinero']});
   if(M.pendientes.length)out.push({n:'red',i:'⏰',t:`Marca lo que ya hiciste en quincenas pasadas`,p:`Hay ${M.pendientes.length} movimientos sin marcar. Mientras no los marques, el plan cree que no pasaron.`,a:['Marcar','hoy']});
-  if(!(+S.plan.colchon))out.push({n:'amber',i:'🛟',t:'No tienes colchón para imprevistos',p:`El plan está usando toda tu plata en deudas. Deja al menos ${$f(colchonRecomendado())} siempre en la cuenta.`,a:['Ajustar','plan']});
+  if(!(+S.plan.colchon))out.push({n:'amber',i:'🛟',t:'No tienes colchón para imprevistos',p:`El plan está usando toda tu plata en deudas. Deja al menos ${$f(colchonRecomendado())} siempre en la cuenta.`,a:['Elegir','colchon']});
   if(M.alertas.length)out.push({n:'red',i:'🚨',t:`El ${fC(M.alertas[0].fecha)} te faltarían ${$f(M.alertas[0].falta)}`,p:'Baja algún gasto de esa quincena, mueve un pago único o pon un colchón más alto.',a:['Ver',`plan`]});
   if(M.ds.length&&!M.ok)out.push({n:'red',i:'📉',t:'Con estos números no terminas de pagar',p:'Tus pagos no alcanzan. Revisa cuotas y tasas, o busca un ingreso extra.',a:['Ver deudas','deudas']});
   for(const x of act)if(x.d.modo==='interes'){const fin=x.fin&&x.fin!=='pagada'?x.fin:null;out.push({n:'amber',i:'🔥',t:`${x.d.nombre} te cobra ${$f(x.real*x.r)} al mes solo en intereses`,p:fin?`Con tu plan la pagas completa el ${fC(fin)}. Pide paz y salvo ese día.`:'Págala completa lo antes posible: cada mes que pasa es plata perdida.',a:['Ver plan','plan']})}
