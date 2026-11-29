@@ -149,6 +149,14 @@ details[open]>summary .caret{transform:rotate(180deg)}
 .month{margin-top:12px}
 .mrow{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px;gap:10px}
 .mrow:last-child{border-bottom:0}
+.cuenta .lr{border-bottom:1px solid var(--line);padding:8px 0;font-size:14px}
+.cuenta details.lr>summary{list-style:none;display:flex;justify-content:space-between;gap:10px;cursor:pointer}
+.cuenta details.lr>summary::-webkit-details-marker{display:none}
+.cuenta .lr-n{font-size:11.5px;opacity:.7;font-weight:500;margin-left:4px}
+.cuenta .lr-i{display:flex;justify-content:space-between;gap:10px;font-size:13px;opacity:.85;padding:4px 0 0 12px}
+.cuenta .lr-sub{font-size:12px;opacity:.75;margin-top:1px}
+.cuenta .lr.tot{font-weight:700}
+.cuenta .lr.tot .lr-sub{font-weight:400}
 
 /* Tips */
 .tip{border-radius:14px;padding:14px 16px;display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);background:var(--card)}
@@ -418,7 +426,7 @@ function motor(cfg={}){
       }
     }
     const deuda=sum(ds,x=>x.bal);
-    const res={...q,items,saltados,cajaIni,caja,deuda,fondo,ahorrando:q.ahorrando||null};
+    const res={...q,prev:out.length?out[out.length-1].fecha:null,items,saltados,cajaIni,caja,deuda,fondo,ahorrando:q.ahorrando||null};
     if(fut&&caja<-500)alertas.push({fecha:q.fecha,falta:-caja});
     else if(fut&&(+P.colchon||0)>0&&caja<(+P.colchon)-500)bajos.push({fecha:q.fecha,caja,falta:(+P.colchon)-caja});
     out.push(res);
@@ -493,6 +501,7 @@ function itemsAgrupados(items){
   return ORDEN_G.map(([t,n])=>{const g=items.filter(i=>i.tipo===t);return g.length?`<div class="grp">${n}</div>${g.map(i=>itemRow(i)).join('')}`:''}).join('');
 }
 function totales(q){
+  q={...q,items:q.items.filter(i=>i.aplica)}; // lo pasado sin marcar no cuenta
   const ent=sum(q.items.filter(i=>i.tipo==='ingreso'),i=>i.monto);
   const gas=sum(q.items.filter(i=>i.tipo==='gasto'),i=>i.monto);
   const deu=sum(q.items.filter(i=>i.tipo==='deuda'||i.tipo==='interes'),i=>i.monto);
@@ -513,19 +522,26 @@ function avanceHTML(q,claro){const a=avance(q);if(!a.n)return '';const pct=Math.
   <div class="flow" style="margin:0">
     <div><div class="l">Ya recibiste</div><div class="v">${$k(a.rec)}</div><div class="l">${a.porRec?'faltan '+$k(a.porRec):'todo ✓'}</div></div>
     <div><div class="l">Ya pagaste</div><div class="v">${$k(a.pag)}</div><div class="l">${a.porPag?'faltan '+$k(a.porPag):'todo ✓'}</div></div>
-    <div style="grid-column:span 2"><div class="l">Deberías tener en tu cuenta ahora</div><div class="v ${a.ahora<0?'neg':''}">${$f(a.ahora)}</div><div class="l">${a.ahora<0?'Pagaste más de lo que has recibido: revisa que hayas marcado tus ingresos':'Al terminar la quincena te quedan '+$f(q.caja)}</div></div>
+    <div style="grid-column:span 2"><div class="l">Deberías tener en tu cuenta ahora</div><div class="v ${a.ahora<0?'neg':''}">${$f(a.ahora)}</div><div class="l">${$f(q.cajaIni)} con que empezaste + ${$f(a.rec)} recibido − ${$f(a.pag)} pagado${a.ahora<0?'. Revisa que hayas marcado tus ingresos':''}</div></div>
   </div></div>`}
 function cuentaHTML(q,claro){
-  const t=totales(q),fijos=t.gas+t.deu+t.aho,sobra=q.cajaIni+t.ent-fijos;
-  const L=(a,b,c='',bold)=>`<div class="mrow" style="${claro?'border-color:rgba(255,255,255,.18)':''}${bold?';font-weight:700':''}"><span>${a}</span><span class="num ${c}">${b}</span></div>`;
-  return `<div style="margin-top:12px">
-    ${q.cajaIni?L('Empiezas con',$f(q.cajaIni)):''}
-    ${L('+ Te entra','+'+$f(t.ent),claro?'':'pos')}
-    ${L('− Gastos y cuotas (obligatorio)','−'+$f(fijos))}
-    ${L('= Te sobra',$f(sobra),sobra<0&&!claro?'neg':'',true)}
-    ${t.abo?L(`− Adelantos a deudas <span class="small" style="opacity:.8">(opcional)</span>`,'−'+$f(t.abo)):''}
-    ${L(t.abo?'= Te queda si haces los adelantos':'= Te queda',$f(q.caja),q.caja<0&&!claro?'neg':'',true)}
-  </div>${S.plan.colchon?`<div class="small" style="margin-top:8px;${claro?'opacity:.9':'color:var(--muted)'}">🛟 ${q.caja>=S.plan.colchon-500?`Incluye tu colchón de ${$f(S.plan.colchon)} para imprevistos: el plan nunca lo usa para adelantos.`:`Te quedas por debajo de tu colchón de ${$f(S.plan.colchon)} (faltan ${$f(S.plan.colchon-q.caja)}). Esta quincena no se sugieren adelantos.`}</div>`:''}${t.abo?`<div class="small" style="margin-top:8px;${claro?'opacity:.85':'color:var(--muted)'}">Los adelantos son una sugerencia: si no los haces, te quedan ${$f(sobra)} y el plan los reparte en las siguientes quincenas.</div>`:''}${q.ahorrando?`<div class="small" style="margin-top:6px;${claro?'opacity:.9':''}">🎯 Lo que sobra se guarda para pagar <b>${esc(q.ahorrando.nombre)}</b> completo (te faltan ${$f(q.ahorrando.falta)}).</div>`:''}`;
+  const t=totales(q),sobra=q.cajaIni+t.ent-t.gas-t.deu-t.aho,bc=claro?'border-color:rgba(255,255,255,.18)':'';
+  const det=(lista,signo)=>lista.map(i=>`<div class="lr-i"><span>${esc(i.concepto)}${i.hecho?' ✓':''}</span><span class="num">${signo}${$f(i.monto)}</span></div>`).join('');
+  const fila=(lbl,monto,lista,signo,c='')=>lista&&lista.length?`<details class="lr" style="${bc}"><summary><span>${lbl} <span class="lr-n">${lista.length} ▾</span></span><span class="num ${c}">${signo}${$f(monto)}</span></summary>${det(lista,signo)}</details>`:'';
+  const tot=(lbl,v,sub)=>`<div class="lr tot" style="${bc}"><div class="row between"><span>${lbl}</span><span class="num ${v<0&&!claro?'neg':''}">${$f(v)}</span></div>${sub?`<div class="lr-sub">${sub}</div>`:''}</div>`;
+  const de=tipo=>q.items.filter(i=>Array.isArray(tipo)?tipo.includes(i.tipo):i.tipo===tipo);
+  const origen=q.prev?`Lo que te quedó de la quincena del ${fC(q.prev)}`:`La plata que tenías al empezar el plan (la cambias en Ajustes)`;
+  const noCuentan=q.items.filter(i=>!i.aplica).length;
+  return `${noCuentan?`<div class="small" style="margin-top:10px;${claro?'':'color:var(--red)'}">⚠️ ${noCuentan} movimiento${noCuentan>1?'s':''} sin marcar no se cuentan en esta cuenta. Márcalos si ya pasaron.</div>`:''}<div class="cuenta" style="margin-top:12px">
+    <div class="lr" style="${bc}"><div class="row between"><span>Empiezas con</span><span class="num">${$f(q.cajaIni)}</span></div><div class="lr-sub">${origen}</div></div>
+    ${fila('+ Te entra',t.ent,de('ingreso'),'+',claro?'':'pos')}
+    ${fila('− Gastos fijos',t.gas,de('gasto'),'−')}
+    ${fila('− Cuotas y pagos de deudas',t.deu,de(['deuda','interes']),'−')}
+    ${fila('− Ahorro',t.aho,de('ahorro'),'−')}
+    ${tot('= Te sobra',sobra,`${$f(q.cajaIni)} + ${$f(t.ent)} − ${$f(t.gas+t.deu+t.aho)}`)}
+    ${fila('− Adelantos a deudas (opcional)',t.abo,de('abono'),'−')}
+    ${t.abo?tot('= Te queda si haces los adelantos',q.caja,`${$f(sobra)} − ${$f(t.abo)}. Pasa a la siguiente quincena.`):tot('= Te queda',q.caja,'Pasa a la siguiente quincena.')}
+  </div>${S.plan.colchon?`<div class="small" style="margin-top:8px;${claro?'opacity:.9':'color:var(--muted)'}">🛟 ${q.caja>=S.plan.colchon-500?`Incluye tu colchón de ${$f(S.plan.colchon)} para imprevistos: el plan nunca lo usa para adelantos.`:`Te quedas por debajo de tu colchón de ${$f(S.plan.colchon)} (faltan ${$f(S.plan.colchon-q.caja)}). Esta quincena no se sugieren adelantos.`}</div>`:''}${t.abo?`<div class="small" style="margin-top:6px;${claro?'opacity:.85':'color:var(--muted)'}">Si no haces los adelantos, te quedan ${$f(sobra)}.</div>`:''}${q.ahorrando?`<div class="small" style="margin-top:6px;${claro?'opacity:.9':''}">🎯 Lo que sobra se guarda para pagar <b>${esc(q.ahorrando.nombre)}</b> completo (te faltan ${$f(q.ahorrando.falta)}).</div>`:''}`;
 }
 function flowHTML(q){const t=totales(q);return `<div class="flow">
   <div><div class="l">Te entra</div><div class="v pos">+${$k(t.ent)}</div></div>
@@ -659,7 +675,7 @@ function quincenaHTML(q,actual){
     ${q.caja<0?`<div class="tip red" style="margin-bottom:8px"><div class="ic">!</div><div class="tx"><b>Te faltarían ${$f(-q.caja)}</b><p>Baja algún gasto de esta quincena o aumenta tu colchón en Ajustes.</p></div></div>`:''}
     ${cuentaHTML(q)}
     ${avance(q).h?avanceHTML(q):''}
-    ${itemsAgrupados(q.items)}${saltadosHTML(q)}<div class="row between wrap" style="margin-top:10px"><span class="small muted">Empiezas con ${$f(q.cajaIni)} y terminas con ${$f(q.caja)}</span>${pend?`<button class="btn ghost sm" onclick="marcarTodo('${q.fecha}')">Marcar todo como hecho</button>`:''}</div>
+    ${itemsAgrupados(q.items)}${saltadosHTML(q)}<div class="row between wrap" style="margin-top:10px"><span></span>${pend?`<button class="btn ghost sm" onclick="marcarTodo('${q.fecha}')">Marcar todo como hecho</button>`:''}</div>
   </div></details>`;
 }
 function mesesHTML(M){
