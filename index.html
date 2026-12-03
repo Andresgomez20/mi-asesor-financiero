@@ -421,7 +421,7 @@ function motor(cfg={}){
       if(aj&&aj.saltar&&!hecho){saltados.push({key,tipo,concepto,monto:Math.round(planned),deudaId:x.deudaId});return null}
       if(aj&&aj.monto!=null&&!hecho){x=Object.assign({ajustado:true},x);planned=+aj.monto}
       const monto=hecho?+H[key]:Math.round(planned);
-      const it=Object.assign({key,tipo,concepto,monto,planned:Math.round(planned),hecho,aplica:hecho||fut,fecha:q.fecha},x);
+      const it=Object.assign({key,tipo,concepto,monto,planned:Math.round(planned),hecho,aplica:true,sinMarcar:!hecho&&!fut,fecha:q.fecha},x);
       items.push(it);if(it.aplica)caja+=tipo==='ingreso'?monto:-monto;return it};
     const fijo=(o)=>{items.push(Object.assign({hecho:true,aplica:true,fijo:true,fecha:q.fecha,planned:o.monto},o))};
     const pagar=(x,it)=>{if(!it)return;if(it.aplica)x.bal=Math.max(0,x.bal-it.monto);if(it.hecho)x.real=Math.max(0,x.real-it.monto);if(x.bal<=0.5&&!x.fin){x.bal=0;x.fin=q.fecha}};
@@ -444,8 +444,7 @@ function motor(cfg={}){
     for(const x of ds){const d=x.d;if(x.bal<=0.5&&x.real<=0.5)continue;
       if(d.modo==='unico'){
         const key=`d|${d.id}`;let due=slotOf(d.fecha||P.inicio);
-        if(!has(key)&&due<hoy)due=slotIn(hoy); // atrasado y sin marcar: se pasa a la próxima quincena
-        if(due===q.fecha&&(x.bal>0.5||has(key))){const it=add(key,'deuda',d.nombre,x.bal,{deudaId:d.id,nota:d.fecha&&d.fecha<hoy&&!has(key)?'Pago único · atrasado':`Pago único${d.fecha&&d.fecha!==q.fecha?' · vence '+fC(d.fecha):''}`});pagar(x,it)}
+        if(due===q.fecha&&(x.bal>0.5||has(key))){const it=add(key,'deuda',d.nombre,x.bal,{deudaId:d.id,nota:`Pago único${d.fecha&&d.fecha!==q.fecha?' · vence '+fC(d.fecha):''}`});pagar(x,it)}
       }else if(+d.dia===q.s){
         if(d.modo==='interes'){
           if(x.bal>0.5){const it=add(`${q.fecha}|n|${d.id}`,'interes',`Intereses ${d.nombre}`,x.bal*x.r,{deudaId:d.id,nota:`${tasaTxt(d)} · no baja la deuda`});if(it&&it.aplica)interesTot+=it.monto}
@@ -627,9 +626,9 @@ function cuentaHTML(q,claro){
   const fila=(lbl,monto,lista,signo,c='')=>lista&&lista.length?`<details class="lr" style="${bc}"><summary><span>${lbl} <span class="lr-n">${lista.length} ▾</span></span><span class="num ${c}">${signo}${$f(monto)}</span></summary>${det(lista,signo)}</details>`:'';
   const tot=(lbl,v,sub)=>`<div class="lr tot" style="${bc}"><div class="row between"><span>${lbl}</span><span class="num ${v<0&&!claro?'neg':''}">${$f(v)}</span></div>${sub?`<div class="lr-sub">${sub}</div>`:''}</div>`;
   const de=f=>q.items.filter(i=>i.aplica&&f(i));
-  const noCuentan=q.items.filter(i=>!i.aplica).length;
+  const noCuentan=q.items.filter(i=>i.sinMarcar).length;
   const imps=q.items.filter(i=>i.tipo==='imprevisto');
-  return `${noCuentan?`<div class="small" style="margin-top:10px;${claro?'':'color:var(--red)'}">⚠️ ${noCuentan} movimiento${noCuentan>1?'s':''} sin marcar no se cuentan. Márcalos si ya pasaron.</div>`:''}<div class="cuenta" style="margin-top:12px">
+  return `${noCuentan?`<div class="small" style="margin-top:10px;${claro?'':'color:var(--red)'}">⚠️ ${noCuentan} movimiento${noCuentan>1?'s':''} sin marcar: el plan supone que pasaron tal cual. Márcalos, o cambia el monto si fue distinto.</div>`:''}<div class="cuenta" style="margin-top:12px">
     ${fila('+ Te entra',t.ent,de(i=>i.tipo==='ingreso'),'+',claro?'':'pos')}
     ${fila('− Gastos fijos',t.gas,de(i=>i.tipo==='gasto'),'−')}
     ${fila('− Cuotas y pagos de deudas',t.deu,de(i=>i.tipo==='deuda'||i.tipo==='interes'),'−')}
@@ -727,7 +726,7 @@ function vHoy(M){
   el.innerHTML=`
   <h1>${h<12?'Buenos días':h<19?'Buenas tardes':'Buenas noches'} 👋</h1>
   <p class="sub">${fL(hoy)}</p>
-  ${pendPas.length?`<div class="tip red" style="margin-bottom:14px"><div class="ic">⏰</div><div class="tx"><b>Tienes ${pendPas.length} movimiento${pendPas.length>1?'s':''} sin marcar de quincenas pasadas</b><p>Márcalos para que el plan sepa qué hiciste.</p></div><button class="btn sm" onclick="marcarPasados()">Marcar todo</button></div>`:''}
+  ${pendPas.length?`<div class="tip red" style="margin-bottom:14px"><div class="ic">⏰</div><div class="tx"><b>Tienes ${pendPas.length} movimiento${pendPas.length>1?'s':''} sin marcar de quincenas pasadas</b><p>El plan supone que pasaron tal cual. Márcalos, o toca cada uno si algo fue distinto.</p></div><button class="btn sm" onclick="marcarPasados()">Marcar todo</button></div>`:''}
   ${actual?`<div class="card hero">
     <div class="row between wrap"><div><div class="muted small">${diasHasta(actual.fecha)===0?'Tu quincena es hoy':'Tu próxima quincena'}</div><h2 style="font-size:21px;margin-top:2px">${fL(actual.fecha)}</h2></div>${cuando(actual.fecha)?`<span class="pill" style="background:rgba(255,255,255,.18);color:#fff">${cuando(actual.fecha)}</span>`:''}</div>
     ${resumen3(actual,true)}
@@ -1162,7 +1161,7 @@ function wGuardar(){
 function consejos(M,r){
   const out=[];const act=M.ds.filter(x=>x.real>0.5);
   if(!S.ingresos.length)out.push({n:'amber',i:'➕',t:'Agrega tus ingresos',p:'Con lo que te entra el 15 y el 30 armo tu plan quincena por quincena.',a:['Agregar','dinero']});
-  if(M.pendientes.length)out.push({n:'red',i:'⏰',t:`Marca lo que ya hiciste en quincenas pasadas`,p:`Hay ${M.pendientes.length} movimientos sin marcar. Mientras no los marques, el plan cree que no pasaron.`,a:['Marcar','hoy']});
+  if(M.pendientes.length)out.push({n:'red',i:'⏰',t:`Marca lo que ya hiciste en quincenas pasadas`,p:`Hay ${M.pendientes.length} movimientos sin marcar. El plan supone que pasaron tal cual; márcalos o corrige el monto si fue distinto.`,a:['Marcar','hoy']});
   if(!(+S.plan.colchon))out.push({n:'amber',i:'🛟',t:'No tienes colchón para imprevistos',p:`El plan está usando toda tu plata en deudas. Deja al menos ${$f(colchonRecomendado())} siempre en la cuenta.`,a:['Elegir','colchon']});
   if(M.alertas.length)out.push({n:'red',i:'🚨',t:`El ${fC(M.alertas[0].fecha)} te faltarían ${$f(M.alertas[0].falta)}`,p:'Baja algún gasto de esa quincena, mueve un pago único o pon un colchón más alto.',a:['Ver',`plan`]});
   if(M.ds.length&&!M.ok)out.push({n:'red',i:'📉',t:'Con estos números no terminas de pagar',p:'Tus pagos no alcanzan. Revisa cuotas y tasas, o busca un ingreso extra.',a:['Ver deudas','deudas']});
