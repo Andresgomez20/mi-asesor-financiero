@@ -461,7 +461,7 @@ function motor(cfg={}){
     // 5. Reparto de lo que sobra
     // 5a. llenar el colchón
     {const k=`${q.fecha}|col`,falta=Math.max(0,meta-B('colchon')),r=Math.floor(Math.min(falta,Math.max(0,caja))/1000)*1000;
-     if(has(k)||(fut&&r>=1000)){const it=add(k,'colchon','Al colchón',r,{nota:has(k)?'Metido a la cajita':`Mételo a tu cajita y toca el círculo · llega a ${$k(meta)}`});if(it&&it.aplica&&!refs.has(k))addB('colchon',it.monto)}}
+     if(has(k)||(fut&&r>=1000)){const it=add(k,'colchon','Al colchón',r,{nota:`${has(k)?'Metido a la cajita':'Mételo a tu cajita y toca el círculo'} · tu colchón queda en ${$k(B('colchon')+(has(k)?+H[k]:r))} de ${$k(meta)}`});if(it&&it.aplica&&!refs.has(k))addB('colchon',it.monto)}}
     // 5b. ahorro fijo
     if(+P.ahorroQ>0){const k=`${q.fecha}|ah`,a=Math.floor(Math.min(+P.ahorroQ,Math.max(0,caja))/1000)*1000;
       if(has(k)||(fut&&a>=1000)){const it=add(k,'ahorro','Al ahorro',a,{nota:has(k)?'Metido a la cajita':'Mételo a tu cajita y toca el círculo'});if(it&&it.aplica&&!refs.has(k))addB('ahorro',it.monto)}}
