@@ -374,7 +374,7 @@ function ensureCajitas(s){
   s.cajitas=Array.isArray(s.cajitas)?s.cajitas:[];s.movs=Array.isArray(s.movs)?s.movs:[];
   if(!s.cajitas.some(c=>c.id==='colchon'))s.cajitas.unshift({id:'colchon',nombre:'Colchón',emoji:'🛟',tipo:'colchon'});
   const ahorro=()=>{if(!s.cajitas.some(c=>c.id==='ahorro'))s.cajitas.push({id:'ahorro',nombre:'Ahorro',emoji:'🐷',tipo:'ahorro'})};
-  if(+s.plan.ahorroQ>0)ahorro();
+  if(+s.plan.ahorroQ>0||(s.unaVez||[]).some(u=>(u.gastos||[]).some(g=>g.fondo&&+g.m>0)))ahorro();
   if(+s.plan.caja>0){s.movs.push({id:uid(),cajitaId:'colchon',monto:+s.plan.caja,fecha:[s.plan.inicio||hoyISO(),hoyISO()].sort()[0],inicial:true,desc:'Lo que tenías al empezar'});s.plan.caja=0}
   if(+s.fondo>0){ahorro();s.movs.push({id:uid(),cajitaId:'ahorro',monto:+s.fondo,fecha:[s.plan.inicio||hoyISO(),hoyISO()].sort()[0],inicial:true,desc:'Lo que tenías al empezar'});s.fondo=0}
   for(const g of (s.imprevistos||[]))s.movs.push({id:uid(),cajitaId:'colchon',monto:-(+g.monto||0),fecha:g.fecha,desc:g.desc,motivo:'gasto'});
@@ -474,7 +474,14 @@ function motor(cfg={}){
       ya.add(x.id)}
     if(fut&&pct>0){
       let disp=Math.floor(Math.max(0,caja)*pct/1000)*1000;
-      for(const x of ds){const k=`${q.fecha}|a|${x.id}`;if(ya.has(x.id)||!AJ[k]||AJ[k].monto==null||x.bal<=0.5)continue;const it=add(k,'abono',`Adelanto a ${x.d.nombre}`,Math.min(+AJ[k].monto,Math.ceil(x.bal)),{deudaId:x.id,nota:'Monto que elegiste'});if(it){pagar(x,it);disp-=it.monto;abonosTot+=it.monto}ya.add(x.id)}
+      for(const x of ds){const k=`${q.fecha}|a|${x.id}`;if(ya.has(x.id)||!AJ[k]||AJ[k].monto==null||x.bal<=0.5)continue;
+        if(x.d.soloTotal===true){const ap=B(apId(x)),m=Math.min(+AJ[k].monto,Math.ceil(x.bal-ap));
+          if(m>=x.bal-ap-0.5){ // con lo elegido se completa: se paga todo
+            if(ap>0){fijo({key:'w|'+q.fecha+'|'+x.id,tipo:'deApartado',concepto:`Usas lo apartado para ${x.d.nombre}`,monto:Math.round(ap),nota:'Sácalo de la cajita a tu cuenta'});caja+=ap}
+            const it=add(k,'abono',`Pago total de ${x.d.nombre}`,Math.ceil(x.bal),{deudaId:x.id,nota:'Monto que elegiste'});if(it){bal[apId(x)]=0;pagar(x,it);abonosTot+=it.monto;disp-=it.monto}}
+          else{const it=add(k,'apartado',`Apartar para pagar ${x.d.nombre} completo`,m,{deudaId:x.id,nota:`${x.d.nombre} solo recibe el pago completo: esto se guarda en una cajita · llevarías ${$k(ap+m)} de ${$k(x.bal)}`});if(it&&it.aplica&&!refs.has(k))addB(apId(x),it.monto);if(it)disp-=it.monto}
+          ya.add(x.id);continue}
+        const it=add(k,'abono',`Adelanto a ${x.d.nombre}`,Math.min(+AJ[k].monto,Math.ceil(x.bal)),{deudaId:x.id,nota:'Monto que elegiste'});if(it){pagar(x,it);disp-=it.monto;abonosTot+=it.monto}ya.add(x.id)}
       for(const x of prioridad()){
         if(ya.has(x.id))continue;
         if(x.d.soloTotal===true){
@@ -498,6 +505,7 @@ function motor(cfg={}){
         }
       }
     }
+    if(fut&&caja<-500&&!alertas.some(a=>a.fecha===q.fecha))alertas.push({fecha:q.fecha,falta:-caja,porReparto:true});
     const deuda=sum(ds,x=>x.bal),apartado=sum(ds,x=>B(apId(x))),colchon=B('colchon'),fondo=B('ahorro');
     const res={...q,prev:out.length?out[out.length-1].fecha:null,items,saltados,libre:caja,caja,cajaIni:0,sobraAntes,sacado,colIni,colchon,deuda,fondo,apartado,ahorrando:q.ahorrando||null};
     if(fut&&meta>0&&colchon<meta-500)bajos.push({fecha:q.fecha,colchon,falta:meta-colchon});
@@ -608,7 +616,7 @@ function repartoHTML(q,claro){
     ${t.aho?fila('🐷','Al ahorro','−'+$k(t.aho)):''}
     ${apas.map(a=>fila('🎯',`Apartas para ${nom(a)} <span class="opc">opcional</span>`,'−'+$k(a.monto))).join('')}
     ${abos.map(a=>fila('🚀',`${a.concepto.startsWith('Pago total')?'Pagas completo':'Adelantas a'} ${nom(a)} <span class="opc">opcional</span>`,'−'+$k(a.monto))).join('')}
-    ${q.libre<0?fila('❗','Te faltan (ni con el colchón alcanza)',$k(-q.libre),claro?'':'neg'):fila('☕','Libre para tu día a día',$k(q.libre))}
+    ${q.libre<0?fila('❗',q.items.some(i=>i.ajustado&&['abono','apartado','colchon','ahorro'].includes(i.tipo))?'Te faltan: lo que elegiste adelantar o guardar es más de lo que sobra':'Te faltan (ni con el colchón alcanza)',$k(-q.libre),claro?'':'neg'):fila('☕','Libre para tu día a día',$k(q.libre))}
   </div>`;
 }
 function resumen3(q,claro){
@@ -674,7 +682,7 @@ function conservar(fn){const y=window.scrollY,ab=[...document.querySelectorAll('
 function saltar(key){conservar(()=>{S.ajustes[key]={saltar:true}});cerrarModal();toast('Listo: esa plata queda libre para tu día a día')}
 function deshacer(key){conservar(()=>{delete S.ajustes[key]});cerrarModal();toast('Volvió a como estaba')}
 function mover(key,fecha){const it=buscarItem(key);conservar(()=>{if(key.startsWith('d|')){const d=S.deudas.find(x=>x.id===key.slice(2));if(d)d.fecha=fecha}else S.ajustes[key]={mover:fecha}});cerrarModal();toast(`Movido a la quincena del ${fC(fecha)}`)}
-function cambiarPlan(key){const v=+document.getElementById('mp').value;conservar(()=>{S.ajustes[key]={monto:Math.max(0,v||0)}});cerrarModal();toast('Monto cambiado en el plan')}
+function cambiarPlan(key){const v=+document.getElementById('mp').value,it=buscarItem(key);if(it&&['abono','apartado','colchon','ahorro'].includes(it.tipo)&&window._dispPlan!=null&&v>window._dispPlan&&!confirm(`Esa quincena solo tienes ${$f(window._dispPlan)} disponibles. Si pones ${$f(v)} te faltarían ${$f(v-window._dispPlan)}. ¿Guardar igual?`))return;conservar(()=>{S.ajustes[key]={monto:Math.max(0,v||0)}});cerrarModal();toast('Monto cambiado en el plan')}
 function modalItem(key,abrir){
   const it=buscarItem(key);if(!it)return;const M=motor(),aj=S.ajustes[key],ing=it.tipo==='ingreso';
   const sigs=M.slots.filter(q=>q.fecha>it.fecha).slice(0,6),todas=M.slots.filter(q=>q.fecha>=hoyISO()||q.fecha>=it.fecha).slice(0,10);
@@ -690,7 +698,7 @@ function modalItem(key,abrir){
     ${aj&&!it.hecho?op('Volver a como estaba','Deshace el cambio que hiciste',`deshacer('${key}')`):''}
   </div>
   <form class="fields" id="x-real" hidden style="margin-top:14px" onsubmit="event.preventDefault();guardarMonto('${key}')"><label class="f">¿Cuánto fue de verdad?<input class="in" id="mm" type="number" inputmode="numeric" data-money min="0" step="any" required value="${it.monto}"></label>${ing?'<p class="small muted" style="margin:0">Si no llegó, pon 0.</p>':''}<button class="btn">Guardar como ${ing?'recibido':'pagado'}</button></form>
-  <form class="fields" id="x-plan" hidden style="margin-top:14px" onsubmit="event.preventDefault();cambiarPlan('${key}')"><label class="f">Nuevo monto planeado<input class="in" id="mp" type="number" inputmode="numeric" data-money min="0" step="any" required value="${it.monto}"></label><button class="btn">Cambiar en el plan</button></form>
+  <form class="fields" id="x-plan" hidden style="margin-top:14px" onsubmit="event.preventDefault();cambiarPlan('${key}')"><label class="f">Nuevo monto planeado<input class="in" id="mp" type="number" inputmode="numeric" data-money min="0" step="any" required value="${it.monto}"></label>${['abono','apartado','colchon','ahorro'].includes(it.tipo)?(()=>{const q=M.slots.find(s=>s.fecha===it.fecha),disp=q?Math.max(0,Math.round(q.libre+it.monto)):0;window._dispPlan=disp;const d=it.deudaId&&S.deudas.find(x=>x.id===it.deudaId);return `<p class="small muted" style="margin:0">Esa quincena tienes disponibles <b>${$f(disp)}</b> para esto (lo que sobra sin contar este movimiento).${d&&d.soloTotal?` ${esc(d.nombre)} solo recibe el pago completo: si no alcanza para pagarla toda, lo que pongas se guarda en una cajita.`:''}</p>`})():'<span></span>'}<button class="btn">Cambiar en el plan</button></form>
   <div id="x-mov" hidden style="margin-top:14px"><div class="small muted" style="margin-bottom:6px">¿A qué quincena lo pasas?</div><div class="opts c2">${(unico?todas:sigs).filter(q=>q.fecha!==it.fecha).map(q=>op(fC(q.fecha),`Ahí te sobran ${$k(totales(q).sobra)}`,`mover('${key}','${q.fecha}')`)).join('')}</div></div>
   <div class="actions"><button type="button" class="btn ghost" onclick="cerrarModal()">Cerrar</button></div>`);
   if(abrir==='monto')verPanel('x-plan','mp');
@@ -737,7 +745,7 @@ function vHoy(M){
     ${itemsAgrupados(actual.items)||'<div class="empty">Nada programado.</div>'}${saltadosHTML(actual)}
     <div class="row wrap" style="gap:8px;margin-top:14px"><button class="btn ghost sm" onclick="modalImprevisto()">− Tuve un gasto imprevisto</button><button class="btn ghost sm" onclick="modalExtra()">+ Me entró plata extra</button></div>
     ${sig?`<div class="total" style="margin-top:14px"><span>Después: <b style="font-size:15px">${fC(sig.fecha)}</b> · entra ${$k(totales(sig).ent)}, pagas ${$k(totales(sig).sale-totales(sig).abo)}</span><button class="link" onclick="ir('plan','q-${sig.fecha}')">Ver →</button></div>`:''}</div>`:''}
-  ${M.alertas.length?`<div class="tip red mt"><div class="ic">!</div><div class="tx"><b>El ${fC(M.alertas[0].fecha)} te faltarían ${$f(M.alertas[0].falta)}</b><p>Mueve un pago o baja un gasto de esa quincena.</p></div><button class="btn ghost sm" onclick="ir('plan','q-${M.alertas[0].fecha}')">Ver</button></div>`:''}
+  ${M.alertas.length?`<div class="tip red mt"><div class="ic">!</div><div class="tx"><b>El ${fC(M.alertas[0].fecha)} te faltarían ${$f(M.alertas[0].falta)}</b><p>${M.alertas[0].porReparto?'Lo que elegiste adelantar o guardar esa quincena es más de lo que te sobra. Baja el monto o pásalo a otra quincena.':'Mueve un pago o baja un gasto de esa quincena.'}</p></div><button class="btn ghost sm" onclick="ir('plan','q-${M.alertas[0].fecha}')">Ver</button></div>`:''}
   <div class="minis">
     <div class="card" role="button" tabindex="0" style="cursor:pointer" onclick="ir('deudas')"><h3>💳 Debes hoy</h3><div class="v ${r.deuda?'neg':''}">${$k(r.deuda)}</div><div class="small muted">${!r.deuda?'¡Sin deudas! 🎉':M.fin?`Libre el ${fC(M.fin)}`:'Revisa tu plan'}</div></div>
     <div class="card" role="button" tabindex="0" style="cursor:pointer" onclick="ir('colchon')"><h3>🐷 Cajitas</h3><div class="v">${$k(sum(S.cajitas,c=>saldoCajita(c.id)))}</div><div class="small muted">Colchón ${$k(E?E.ahora:0)}${E&&E.meta?' de '+$k(E.meta):''}</div><div class="bar" style="margin-top:8px"><i style="width:${E?Math.min(100,E.pct):0}%"></i></div></div>
@@ -1163,7 +1171,7 @@ function consejos(M,r){
   if(!S.ingresos.length)out.push({n:'amber',i:'➕',t:'Agrega tus ingresos',p:'Con lo que te entra el 15 y el 30 armo tu plan quincena por quincena.',a:['Agregar','dinero']});
   if(M.pendientes.length)out.push({n:'red',i:'⏰',t:`Marca lo que ya hiciste en quincenas pasadas`,p:`Hay ${M.pendientes.length} movimientos sin marcar. El plan supone que pasaron tal cual; márcalos o corrige el monto si fue distinto.`,a:['Marcar','hoy']});
   if(!(+S.plan.colchon))out.push({n:'amber',i:'🛟',t:'No tienes colchón para imprevistos',p:`El plan está usando toda tu plata en deudas. Deja al menos ${$f(colchonRecomendado())} siempre en la cuenta.`,a:['Elegir','colchon']});
-  if(M.alertas.length)out.push({n:'red',i:'🚨',t:`El ${fC(M.alertas[0].fecha)} te faltarían ${$f(M.alertas[0].falta)}`,p:'Baja algún gasto de esa quincena, mueve un pago único o pon un colchón más alto.',a:['Ver',`plan`]});
+  if(M.alertas.length)out.push({n:'red',i:'🚨',t:`El ${fC(M.alertas[0].fecha)} te faltarían ${$f(M.alertas[0].falta)}`,p:M.alertas[0].porReparto?'Lo que elegiste adelantar o guardar esa quincena es más de lo que te sobra. Baja el monto.':'Baja algún gasto de esa quincena o mueve un pago único.',a:['Ver',`plan`]});
   if(M.ds.length&&!M.ok)out.push({n:'red',i:'📉',t:'Con estos números no terminas de pagar',p:'Tus pagos no alcanzan. Revisa cuotas y tasas, o busca un ingreso extra.',a:['Ver deudas','deudas']});
   for(const x of act)if(x.d.modo==='interes'){const fin=x.fin&&x.fin!=='pagada'?x.fin:null;out.push({n:'amber',i:'🔥',t:`${x.d.nombre} te cobra ${$f(x.real*x.r)} al mes solo en intereses`,p:fin?`Con tu plan la pagas completa el ${fC(fin)}. Pide paz y salvo ese día.`:'Págala completa lo antes posible: cada mes que pasa es plata perdida.',a:['Ver plan','plan']})}
   if(r.ing&&r.cuotas/r.ing>.4)out.push({n:'red',i:'📊',t:`Tus cuotas se llevan el ${Math.round(r.cuotas/r.ing*100)}% de lo que ganas`,p:'Lo sano es menos del 35%. No tomes deudas nuevas y pregunta a tu banco por unificar deudas a una tasa más baja.'});
