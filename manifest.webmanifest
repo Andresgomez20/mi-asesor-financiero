@@ -1,0 +1,22 @@
+{
+ "name": "Mi Asesor Financiero",
+ "short_name": "Mi Asesor",
+ "lang": "es",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#edf2ee",
+ "theme_color": "#edf2ee",
+ "icons": [
+  {
+   "src": "icono-billetes-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icono-billetes-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  }
+ ]
+}
