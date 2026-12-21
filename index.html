@@ -52,6 +52,8 @@ nav svg{width:20px;height:20px;flex:none}
 .side-foot{margin-top:auto;font-size:12px;color:var(--muted);padding:10px}
 main{padding:30px 40px 90px;max-width:1080px;width:100%;min-width:0;outline:none}
 .mobile-nav{display:none}
+.fab{position:fixed;right:24px;bottom:24px;z-index:41;border:0;background:var(--brand);color:#fff;font-weight:700;padding:13px 18px;border-radius:99px;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+@media (max-width:900px){.fab{right:14px;bottom:calc(78px + env(safe-area-inset-bottom))}main{padding-bottom:calc(150px + env(safe-area-inset-bottom))!important}}
 .resp .btn{white-space:nowrap;padding:6px 9px;font-size:12.5px}
 .reparto .rp{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:14px;border-top:1px solid rgba(127,127,127,.18)}
 .reparto .rp:first-child{border-top:0}
@@ -302,6 +304,7 @@ details.sec[open]>summary{margin-bottom:12px}
 <nav class="mobile-nav" id="mnav" aria-label="Secciones"></nav>
 <input type="file" id="imp" accept=".json,application/json" hidden onchange="importar(event)">
 <div class="modal-bg" id="modal" onclick="if(event.target===this)cerrarModal()"><div class="modal" id="modal-body" role="dialog" aria-modal="true" aria-labelledby="modal-title"></div></div>
+<button class="fab" onclick="menuRegistrar()">+ Registrar</button>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
@@ -372,7 +375,7 @@ function migrar(o){
 }
 function colchonRecomendado(st=S){const ing=sum(st.ingresos||[],i=>(+i.monto||0)*(i.frec==='quincenal'?2:1));return Math.max(200000,Math.round(ing*0.1/50000)*50000)}
 function ensureCajitas(s){
-  s.cajitas=Array.isArray(s.cajitas)?s.cajitas:[];s.movs=Array.isArray(s.movs)?s.movs:[];
+  s.cajitas=Array.isArray(s.cajitas)?s.cajitas:[];s.movs=Array.isArray(s.movs)?s.movs:[];s.sueltos=Array.isArray(s.sueltos)?s.sueltos:[];
   if(!s.cajitas.some(c=>c.id==='colchon'))s.cajitas.unshift({id:'colchon',nombre:'Colchón',emoji:'🛟',tipo:'colchon'});
   const ahorro=()=>{if(!s.cajitas.some(c=>c.id==='ahorro'))s.cajitas.push({id:'ahorro',nombre:'Ahorro',emoji:'🐷',tipo:'ahorro'})};
   if(+s.plan.ahorroQ>0||(s.unaVez||[]).some(u=>(u.gastos||[]).some(g=>g.fondo&&+g.m>0)))ahorro();
@@ -456,6 +459,11 @@ function motor(cfg={}){
         }
       }
     }
+    // 3. Lo que registraste por fuera del plan: gastos hormiga y abonos a deudas
+    for(const g of (S.sueltos||[])){if(slotOf(g.fecha)!==q.fecha)continue;const m=+g.monto||0;
+      if(g.tipo==='abono'){const x=ds.find(y=>y.id===g.deudaId);if(!x)continue;caja-=m;abonosTot+=m;
+        fijo({key:'s|'+g.id,tipo:'abono',concepto:`Abono a ${x.d.nombre}`,monto:m,deudaId:x.id,nota:`Por fuera del plan · ${fC(g.fecha)}`});pagar(x,{aplica:true,hecho:true,monto:m})}
+      else{caja-=m;fijo({key:'s|'+g.id,tipo:'hormiga',concepto:g.desc||'Gasto',monto:m,nota:fC(g.fecha)})}}
     // 4. Si los pagos no alcanzan, se completa con el colchón
     const sobraAntes=caja;let sacado=0;
     if(fut&&caja<0&&B('colchon')>0){sacado=Math.min(-caja,B('colchon'));addB('colchon',-sacado);caja+=sacado;fijo({key:'z|'+q.fecha,tipo:'desdeColchon',concepto:'Sacas del colchón para completar los pagos',monto:sacado,nota:'Sugerido: pasa esta plata de la cajita a tu cuenta'})}
@@ -570,7 +578,7 @@ function render(){
 /* =========================================================
    Piezas comunes
    ========================================================= */
-const TIPO={ingreso:['Ingreso','green'],gasto:['Gasto','blue'],deuda:['Deuda','red'],interes:['Intereses','amber'],abono:['Adelanto','violet'],ahorro:['Ahorro','green'],colchon:['Colchón','green'],apartado:['Apartado','violet'],imprevisto:['Imprevisto','amber'],desdeColchon:['Del colchón','amber'],deApartado:['De lo apartado','violet']};
+const TIPO={ingreso:['Ingreso','green'],gasto:['Gasto','blue'],deuda:['Deuda','red'],interes:['Intereses','amber'],abono:['Adelanto','violet'],ahorro:['Ahorro','green'],colchon:['Colchón','green'],apartado:['Apartado','violet'],imprevisto:['Imprevisto','amber'],desdeColchon:['Del colchón','amber'],deApartado:['De lo apartado','violet'],hormiga:['Gasto hormiga','amber']};
 function itemRow(it,conTipo){
   const [tn,tc]=TIPO[it.tipo]||['','gray'],h=it.hecho,venc=!h&&it.fecha<hoyISO();
   const verbo=it.tipo==='ingreso'?'recibido':'pagado';
@@ -578,9 +586,9 @@ function itemRow(it,conTipo){
   return `<div class="it ${h?'hecho':''} ${it.tipo==='abono'?'abono':''}">
     ${it.fijo?'<span class="chk on" aria-hidden="true">✓</span>':`<button class="chk ${h?'on':''}" role="checkbox" aria-checked="${h}" aria-label="${esc(it.concepto)}: ${h?'marcado como '+verbo:'marcar como '+verbo}" onclick="marcar('${it.key}',${it.planned})">${h?'✓':''}</button>`}
     <div class="c" ${it.fijo?'':`role="button" tabindex="0" style="cursor:pointer" onclick="modalItem('${it.key}')" onkeydown="if(event.key==='Enter')modalItem('${it.key}')"`}><b>${esc(it.concepto)}</b><small>${conTipo?`<span class="pill ${tc}" style="font-size:11px;padding:1px 7px">${tn}</span> ${fC(it.fecha)}${it.nota?' · ':''}`:''}${venc&&!conTipo?'<span class="pill red" style="font-size:11px;padding:1px 7px">Sin marcar</span> ':''}${it.nota?esc(it.nota):''}${cambiado?` · planeado ${$f(it.planned)}`:''}${it.ajustado&&!h?' · monto cambiado':''}</small>${(it.tipo==='abono'||it.tipo==='apartado')&&!h&&!it.fijo?`<div class="row" style="gap:6px;margin-top:6px"><button class="btn ghost sm" onclick="event.stopPropagation();saltar('${it.key}')">No lo voy a hacer</button><button class="btn ghost sm" onclick="event.stopPropagation();modalItem('${it.key}','monto')">Otro monto</button></div>`:''}${venc&&!it.fijo?`<div class="row resp" style="gap:6px;margin-top:6px"><button class="btn ghost sm" onclick="event.stopPropagation();marcar('${it.key}',${it.monto})">${it.tipo==='ingreso'?'Sí me llegó':it.tipo==='ahorro'?'Sí lo guardé':'Sí lo pagué'}</button><button class="btn ghost sm" onclick="event.stopPropagation();${it.tipo==='ahorro'?'saltar':'modalNoPague'}('${it.key}')">${it.tipo==='ingreso'?'No me llegó':it.tipo==='ahorro'?'No lo guardé':'No lo pagué'}</button></div>`:''}</div>
-    ${it.fijo?`<span class="m static ${['ingreso','desdeColchon','deApartado'].includes(it.tipo)?'pos':''}">${['ingreso','desdeColchon','deApartado'].includes(it.tipo)?'+':'−'}${$f(it.monto)}</span>`:`<button class="m ${it.tipo==='ingreso'?'pos':''}" aria-label="Opciones de ${esc(it.concepto)}" onclick="modalItem('${it.key}')">${it.tipo==='ingreso'?'+':'−'}${$f(it.monto)}</button>`}</div>`;
+    ${it.key.startsWith('s|')?`<button class="m" aria-label="Editar ${esc(it.concepto)}" onclick="editarSuelto('${it.key.slice(2)}')">−${$f(it.monto)} ✎</button>`:it.fijo?`<span class="m static ${['ingreso','desdeColchon','deApartado'].includes(it.tipo)?'pos':''}">${['ingreso','desdeColchon','deApartado'].includes(it.tipo)?'+':'−'}${$f(it.monto)}</span>`:`<button class="m ${it.tipo==='ingreso'?'pos':''}" aria-label="Opciones de ${esc(it.concepto)}" onclick="modalItem('${it.key}')">${it.tipo==='ingreso'?'+':'−'}${$f(it.monto)}</button>`}</div>`;
 }
-const ORDEN_G=[['ingreso','💰 Te entra'],['gasto','🧾 Gastos'],['deuda','💳 Deudas'],['interes','🔥 Intereses'],['imprevisto','🛟 Imprevistos'],['desdeColchon','🛟 Del colchón'],['colchon','🛟 Al colchón'],['ahorro','🐷 Al ahorro'],['deApartado','🎯 Lo que tenías apartado'],['apartado','🎯 Apartar (opcional)'],['abono','🚀 Adelantos (opcional)']];
+const ORDEN_G=[['ingreso','💰 Te entra'],['gasto','🧾 Gastos'],['hormiga','🐜 Gastos hormiga'],['deuda','💳 Deudas'],['interes','🔥 Intereses'],['imprevisto','🛟 Imprevistos'],['desdeColchon','🛟 Del colchón'],['colchon','🛟 Al colchón'],['ahorro','🐷 Al ahorro'],['deApartado','🎯 Lo que tenías apartado'],['apartado','🎯 Apartar (opcional)'],['abono','🚀 Adelantos (opcional)']];
 function itemsAgrupados(items){
   return ORDEN_G.map(([t,n])=>{const g=items.filter(i=>i.tipo===t);return g.length?`<div class="grp">${n}</div>${g.map(i=>itemRow(i)).join('')}`:''}).join('');
 }
@@ -590,15 +598,17 @@ function totales(q){
   const imp=sum(q.items.filter(i=>i.tipo==='imprevisto'),i=>i.monto-(i.deColchon||0)); // la parte que salió de la quincena
   const desde=S_(i=>i.tipo==='desdeColchon'),deAp=S_(i=>i.tipo==='deApartado');
   const col=S_(i=>i.tipo==='colchon'),aho=S_(i=>i.tipo==='ahorro'),apa=S_(i=>i.tipo==='apartado'),abo=S_(i=>i.tipo==='abono');
-  const oblig=gas+deu+imp,sobra=ent-oblig;
-  return {ent,gas,deu,imp,desde,deAp,col,aho,apa,abo,oblig,sobra,reparto:col+aho+apa+abo,libre:q.libre,sale:oblig+col+aho+apa+abo};
+  const hor=S_(i=>i.tipo==='hormiga'),oblig=gas+deu+imp+hor,sobra=ent-oblig;
+  return {ent,gas,hor,deu,imp,desde,deAp,col,aho,apa,abo,oblig,sobra,reparto:col+aho+apa+abo,libre:q.libre,sale:oblig+col+aho+apa+abo};
 }
 const ES_OPC=i=>(i.tipo==='abono'||i.tipo==='apartado')&&i.sugerido&&!i.hecho;
 function avance(q){
   const its=q.items.filter(i=>!i.fijo&&!ES_OPC(i)),ing=its.filter(i=>i.tipo==='ingreso'),sal=its.filter(i=>i.tipo!=='ingreso');
   const rec=sum(ing.filter(i=>i.hecho),i=>i.monto),porRec=sum(ing.filter(i=>!i.hecho),i=>i.monto);
   const pag=sum(sal.filter(i=>i.hecho),i=>i.monto),porPag=sum(sal.filter(i=>!i.hecho),i=>i.monto);
-  return {rec,porRec,pag,porPag,n:its.length,h:its.filter(i=>i.hecho).length,ahora:rec-pag};
+  // lo registrado por fuera del plan también mueve la plata de la quincena
+  const fuera=sum(q.items.filter(i=>i.fijo&&/^[xms]\|/.test(i.key)&&i.tipo!=='imprevisto'),i=>['ingreso','desdeColchon','deApartado'].includes(i.tipo)?i.monto:-i.monto);
+  return {rec,porRec,pag,porPag,fuera,n:its.length,h:its.filter(i=>i.hecho).length,ahora:rec-pag+fuera};
 }
 function avanceHTML(q,claro){const a=avance(q);if(!a.n)return '';const pct=Math.round(a.h/a.n*100);
   return `<div class="avance" style="margin-top:12px"><div class="row between small"><b>${a.h===a.n?'¡Quincena completa! ✓':`Llevas ${a.h} de ${a.n} marcados`}</b><span>${pct}%</span></div>
@@ -606,7 +616,7 @@ function avanceHTML(q,claro){const a=avance(q);if(!a.n)return '';const pct=Math.
   <div class="flow" style="margin:0">
     <div><div class="l">Ya recibiste</div><div class="v">${$k(a.rec)}</div><div class="l">${a.porRec?'faltan '+$k(a.porRec):'todo ✓'}</div></div>
     <div><div class="l">Ya pagaste</div><div class="v">${$k(a.pag)}</div><div class="l">${a.porPag?'faltan '+$k(a.porPag):'todo ✓'}</div></div>
-    <div style="grid-column:span 2"><div class="l">De esta quincena deberías tener ahora</div><div class="v ${a.ahora<0?'neg':''}">${$f(a.ahora)}</div><div class="l">${$f(a.rec)} recibido − ${$f(a.pag)} pagado o guardado${a.ahora<0?'. Revisa que hayas marcado tus ingresos':''} (sin contar tu colchón ni tu ahorro)</div></div>
+    <div style="grid-column:span 2"><div class="l">De esta quincena deberías tener ahora</div><div class="v ${a.ahora<0?'neg':''}">${$f(a.ahora)}</div><div class="l">${$f(a.rec)} recibido − ${$f(a.pag)} pagado o guardado${a.fuera?` ${a.fuera<0?'−':'+'} ${$f(Math.abs(a.fuera))} por fuera del plan`:''}${a.ahora<0?'. Revisa que hayas marcado tus ingresos':''} (sin contar tu colchón ni tu ahorro)</div></div>
   </div></div>`}
 function repartoHTML(q,claro){
   const t=totales(q),fila=(ic,txt,v,c='')=>`<div class="rp"><span>${ic}&nbsp; ${txt}</span><b class="num ${c}">${v}</b></div>`;
@@ -614,11 +624,12 @@ function repartoHTML(q,claro){
   const nom=i=>esc(i.concepto.replace(/^(Adelanto a|Pago total de|Apartar para pagar) /,'').replace(/ completo$/,''));
   return `<div class="reparto">
     ${q.sacado?fila('⚠️','Faltaban para los pagos: lo sacas del colchón','+'+$k(q.sacado)):''}
+    ${t.desde-q.sacado>0?fila('🐷','Sacaste de tus cajitas','+'+$k(t.desde-q.sacado)):''}
     ${t.col?fila('🛟','Al colchón','−'+$k(t.col)):''}
     ${t.aho?fila('🐷','Al ahorro','−'+$k(t.aho)):''}
     ${apas.map(a=>fila('🎯',`Apartas para ${nom(a)} <span class="opc">opcional</span>`,'−'+$k(a.monto))).join('')}
     ${abos.map(a=>fila('🚀',`${a.concepto.startsWith('Pago total')?'Pagas completo':'Adelantas a'} ${nom(a)} <span class="opc">opcional</span>`,'−'+$k(a.monto))).join('')}
-    ${q.libre<0?fila('❗',q.items.some(i=>i.ajustado&&['abono','apartado','colchon','ahorro'].includes(i.tipo))?'Te faltan: lo que elegiste adelantar o guardar es más de lo que sobra':'Te faltan (ni con el colchón alcanza)',$k(-q.libre),claro?'':'neg'):fila('☕','Libre para tu día a día',$k(q.libre))}
+    ${q.libre<0?fila('❗',q.items.some(i=>i.ajustado&&['abono','apartado','colchon','ahorro'].includes(i.tipo))?'Te faltan: lo que elegiste adelantar o guardar es más de lo que sobra':q.fecha<hoyISO()?'Gastaste más de lo que te entró':'Te faltan (ni con el colchón alcanza)',$k(-q.libre),claro?'':'neg'):fila('☕','Libre para tu día a día',$k(q.libre))}
   </div>`;
 }
 function resumen3(q,claro){
@@ -641,16 +652,17 @@ function cuentaHTML(q,claro){
   return `${noCuentan?`<div class="small" style="margin-top:10px;${claro?'':'color:var(--red)'}">⚠️ ${noCuentan} movimiento${noCuentan>1?'s':''} sin marcar: el plan supone que pasaron tal cual. Márcalos, o cambia el monto si fue distinto.</div>`:''}<div class="cuenta" style="margin-top:12px">
     ${fila('+ Te entra',t.ent,de(i=>i.tipo==='ingreso'),'+',claro?'':'pos')}
     ${fila('− Gastos fijos',t.gas,de(i=>i.tipo==='gasto'),'−')}
+    ${fila('− Gastos hormiga',t.hor,de(i=>i.tipo==='hormiga'),'−')}
     ${fila('− Cuotas y pagos de deudas',t.deu,de(i=>i.tipo==='deuda'||i.tipo==='interes'),'−')}
     ${t.imp?fila('− Imprevistos (lo que no cubrió el colchón)',t.imp,imps.filter(i=>i.monto>(i.deColchon||0)),'−'):''}
     ${tot('= Te sobra',t.sobra,`${$f(t.ent)} − ${$f(t.oblig)}`)}
-    ${q.sacado?tot('+ Del colchón para completar',q.sacado,'Los pagos no alcanzaban con lo de esta quincena'):''}
+    ${t.desde?tot('+ Sacado de tus cajitas',t.desde,q.sacado?'Los pagos no alcanzaban con lo de esta quincena':'Lo pasaste a tu cuenta'):''}
     ${fila('− Al colchón',t.col,de(i=>i.tipo==='colchon'),'−')}
     ${fila('− Al ahorro',t.aho,de(i=>i.tipo==='ahorro'),'−')}
     ${t.deAp?tot('+ Lo que tenías apartado',t.deAp,'Para pagar una deuda completa'):''}
     ${fila('− Apartado para una deuda (opcional)',t.apa,de(i=>i.tipo==='apartado'),'−')}
     ${fila('− Adelantos a deudas (opcional)',t.abo,de(i=>i.tipo==='abono'),'−')}
-    ${tot('= Libre para tu día a día',q.libre,`${$f(t.sobra+q.sacado+t.deAp)} − ${$f(t.reparto)}. No pasa a la siguiente quincena.`)}
+    ${tot('= Libre para tu día a día',q.libre,`${$f(t.sobra+t.desde+t.deAp)} − ${$f(t.reparto)}. No pasa a la siguiente quincena.`)}
   </div>
   ${imps.length?`<div class="small" style="margin-top:8px;${claro?'opacity:.9':'color:var(--muted)'}">🛟 Imprevistos de esta quincena: ${imps.map(i=>`${esc(i.concepto)} ${$k(i.monto)}`).join(', ')} (${$k(sum(imps,i=>i.deColchon||0))} salieron del colchón).</div>`:''}
   <div class="small" style="margin-top:8px;${claro?'opacity:.9':'color:var(--muted)'}">🛟 Al terminar esta quincena tu colchón queda en <b>${$f(q.colchon)}</b>${S.plan.colchon?` de ${$f(S.plan.colchon)}`:''}.${q.apartado?` Tienes ${$f(q.apartado)} apartados para pagar una deuda completa.`:''}</div>`;
@@ -762,9 +774,10 @@ function vHoy(M){
   </div>
   <div class="card"><div class="card-h"><div><h2>Qué hacer el ${fC(actual.fecha)}</h2><div class="small muted">Toca el círculo cuando lo hagas, o el nombre para más opciones.</div></div><button class="btn ghost sm" onclick="marcarTodo('${actual.fecha}')">Marcar todo</button></div>
     ${itemsAgrupados(actual.items)||'<div class="empty">Nada programado.</div>'}${saltadosHTML(actual)}
-    <div class="row wrap" style="gap:8px;margin-top:14px"><button class="btn ghost sm" onclick="modalImprevisto()">− Tuve un gasto imprevisto</button><button class="btn ghost sm" onclick="modalExtra()">+ Me entró plata extra</button></div>
+    <div class="row wrap" style="gap:8px;margin-top:14px"><button class="btn ghost sm" onclick="modalGasto()">🐜 Gasté algo</button><button class="btn ghost sm" onclick="modalAbono()">💳 Aboné a una deuda</button><button class="btn ghost sm" onclick="modalExtra()">💰 Me entró plata</button></div>
     ${sig?`<div class="total" style="margin-top:14px"><span>Después: <b style="font-size:15px">${fC(sig.fecha)}</b> · entra ${$k(totales(sig).ent)}, pagas ${$k(totales(sig).sale-totales(sig).abo)}</span><button class="link" onclick="ir('plan','q-${sig.fecha}')">Ver →</button></div>`:''}</div>`:''}
   ${M.alertas.length?`<div class="tip red mt"><div class="ic">!</div><div class="tx"><b>El ${fC(M.alertas[0].fecha)} te faltarían ${$f(M.alertas[0].falta)}</b><p>${M.alertas[0].porReparto?'Lo que elegiste adelantar o guardar esa quincena es más de lo que te sobra. Baja el monto o pásalo a otra quincena.':'Mueve un pago o baja un gasto de esa quincena.'}</p></div><button class="btn ghost sm" onclick="ir('plan','q-${M.alertas[0].fecha}')">Ver</button></div>`:''}
+  ${S.sueltos.some(g=>g.tipo==='gasto')?`<details class="card sec mt" id="hormiga-mes"><summary><div><h2>🐜 Gastos hormiga este mes: ${$f(hormigaMes())}</h2><div class="small muted">Toca para ver en qué se fue</div></div><span class="caret">${ico('down')}</span></summary>${S.sueltos.filter(g=>g.tipo==='gasto'&&g.fecha.slice(0,7)===hoy.slice(0,7)).sort((a,b)=>b.fecha.localeCompare(a.fecha)).map(g=>`<div class="it"><div class="c"><b>${esc(g.desc)}</b><small>${fC(g.fecha)}</small></div><button class="m" aria-label="Editar ${esc(g.desc)}" onclick="modalGasto('${g.id}')">−${$f(g.monto)} ✎</button></div>`).join('')||'<div class="muted small">Nada este mes.</div>'}</details>`:''}
   <div class="minis">
     <div class="card" role="button" tabindex="0" style="cursor:pointer" onclick="ir('deudas')"><h3>💳 Debes hoy</h3><div class="v ${r.deuda?'neg':''}">${$k(r.deuda)}</div><div class="small muted">${!r.deuda?'¡Sin deudas! 🎉':M.fin?`Libre el ${fC(M.fin)}`:'Revisa tu plan'}</div></div>
     <div class="card" role="button" tabindex="0" style="cursor:pointer" onclick="ir('colchon')"><h3>🐷 Cajitas</h3><div class="v">${$k(sum(S.cajitas,c=>saldoCajita(c.id)))}</div><div class="small muted">Colchón ${$k(E?E.ahora:0)}${E&&E.meta?' de '+$k(E.meta):''}</div><div class="bar" style="margin-top:8px"><i style="width:${E?Math.min(100,E.pct):0}%"></i></div></div>
@@ -807,7 +820,7 @@ function quincenaHTML(q,actual){
     <div class="qchips"><span>Entra <b class="pos">+${$k(t.ent)}</b></span><span>Pagas <b>−${$k(t.oblig)}</b></span>${t.col?`<span>Colchón <b>${$k(t.col)}</b></span>`:''}${t.aho?`<span>Ahorro <b>${$k(t.aho)}</b></span>`:''}${t.apa?`<span>Apartas <b style="color:var(--violet)">${$k(t.apa)}</b></span>`:''}${t.abo?`<span>Adelantas <b style="color:var(--violet)">${$k(t.abo)}</b></span>`:''}<span>Debes después <b>${$k(q.deuda)}</b></span></div>
     ${abonos.length?`<div class="small" style="color:var(--violet);font-weight:600">→ ${abonos.map(a=>`${esc(a.concepto.replace(/^(Adelanto a|Pago total de) /,''))} ${$k(a.monto)}`).join(' · ')}</div>`:q.ahorrando?`<div class="small muted">🎯 Apartando para pagar ${esc(q.ahorrando.nombre)} completo (llevas ${$k(q.ahorrando.apartado)})</div>`:''}
   </summary><div class="qbody">
-    ${q.libre<0?`<div class="tip red" style="margin-bottom:8px"><div class="ic">!</div><div class="tx"><b>Te faltarían ${$f(-q.libre)}</b><p>Ni con el colchón alcanza. Mueve un pago a otra quincena o baja algún gasto.</p></div></div>`:''}
+    ${q.libre<0&&!pasada?`<div class="tip red" style="margin-bottom:8px"><div class="ic">!</div><div class="tx"><b>Te faltarían ${$f(-q.libre)}</b><p>Ni con el colchón alcanza. Mueve un pago a otra quincena o baja algún gasto.</p></div></div>`:''}
     ${resumen3(q)}<details class="mini"><summary>Ver la cuenta completa</summary>${cuentaHTML(q)}</details>
     ${avance(q).h?avanceHTML(q):''}
     ${itemsAgrupados(q.items)}${saltadosHTML(q)}<div class="row between wrap" style="margin-top:10px"><span></span>${pend?`<button class="btn ghost sm" onclick="marcarTodo('${q.fecha}')">Marcar todo como hecho</button>`:''}</div>
@@ -821,6 +834,7 @@ function mesesHTML(M){
     return `<div class="card month"><div class="card-h"><h2>${fMes(m)}</h2><span class="small muted">Debes al final: <b style="color:var(--ink)">${$f(fin.deuda)}</b></span></div>
       <div class="mrow"><span>Te entra</span><b class="pos num">+${$f(s('ent'))}</b></div>
       <div class="mrow"><span>Gastos fijos</span><b class="num">−${$f(s('gas'))}</b></div>
+      ${s('hor')?`<div class="mrow"><span>🐜 Gastos hormiga</span><b class="num">−${$f(s('hor'))}</b></div>`:''}
       <div class="mrow"><span>Cuotas, intereses y pagos de deudas</span><b class="num">−${$f(s('deu'))}</b></div>
       ${s('col')?`<div class="mrow"><span>🛟 Al colchón</span><b class="num">−${$f(s('col'))}</b></div>`:''}
       ${s('aho')?`<div class="mrow"><span>🐷 Al ahorro</span><b class="num">−${$f(s('aho'))}</b></div>`:''}
@@ -860,7 +874,7 @@ function reiniciar(){
   for(const x of M.ds)x.d.saldo=Math.round(x.real);
   S.deudas=S.deudas.filter(d=>d.saldo>0);
   S.fondo=Math.round(M.fondoReal);S.plan.caja=+document.getElementById('rc').value||0;S.plan.inicio=ini;
-  S.hechos={};S.ajustes={};S.unaVez=S.unaVez.filter(u=>u.fecha>=ini);S.extras=S.extras.filter(e=>e.fecha>=ini);S.imprevistos=S.imprevistos.filter(g=>g.fecha>=ini);
+  S.hechos={};S.ajustes={};S.unaVez=S.unaVez.filter(u=>u.fecha>=ini);S.extras=S.extras.filter(e=>e.fecha>=ini);S.imprevistos=S.imprevistos.filter(g=>g.fecha>=ini);S.sueltos=S.sueltos.filter(g=>g.fecha>=ini);
   save();cerrarModal();render();toast('Plan recalculado desde el '+fC(ini));
 }
 
@@ -925,7 +939,7 @@ function deudaCard(x,M){
     <div class="row between" style="margin-top:12px"><span class="muted small">Debes</span><b class="num" style="font-size:18px">${$f(x.real)}</b></div>
     <div class="bar" style="margin:6px 0"><i style="width:${Math.max(0,Math.min(100,pr))}%"></i></div>
     <div class="small muted">${como}</div>
-    ${!pagada?`<div class="row between wrap small" style="margin-top:8px;gap:6px"><span>${prox?`Próximo: <b>${$f(prox.monto)}</b> el ${fC(prox.fecha)}${prox.tipo==='abono'?' (adelanto)':''}`:''}</span><span>${x.fin&&x.fin!=='pagada'?`Queda pagada el <b>${fC(x.fin)}</b>`:'<span class="neg">No termina con este plan</span>'}</span></div>`:''}</div>`;
+    ${!pagada?`<div class="row between wrap small" style="margin-top:8px;gap:6px"><span>${prox?`Próximo: <b>${$f(prox.monto)}</b> el ${fC(prox.fecha)}${prox.tipo==='abono'?' (adelanto)':''}`:''}</span><span>${x.fin&&x.fin!=='pagada'?`Queda pagada el <b>${fC(x.fin)}</b>`:'<span class="neg">No termina con este plan</span>'}</span></div><button class="btn ghost sm" style="margin-top:10px" onclick="modalAbono('${d.id}')">+ Registrar un abono</button>`:''}</div>`;
 }
 const TIPOS_D=['Tarjeta de crédito','Crédito de consumo','Compra a cuotas','Préstamo por app','Préstamo con familiar o amigo','Crédito de vehículo','Otro'];
 let dForm=null;
@@ -959,7 +973,7 @@ function guardarDeuda(id){
   if(id)Object.assign(S.deudas.find(x=>x.id===id),d);else S.deudas.push({id:uid(),...d});
   save();cerrarModal();render();toast('Deuda guardada');
 }
-function borrarDeuda(id){const d=S.deudas.find(x=>x.id===id);if(!d||!confirm(`¿Eliminar "${d.nombre}"? Se borran también sus pagos marcados.`))return;S.deudas=S.deudas.filter(x=>x.id!==id);for(const o of [S.hechos,S.ajustes])for(const k of Object.keys(o))if(k.endsWith('|'+id)||k==='d|'+id)delete o[k];save();render();toast('Eliminada')}
+function borrarDeuda(id){const d=S.deudas.find(x=>x.id===id);if(!d||!confirm(`¿Eliminar "${d.nombre}"? Se borran también sus pagos marcados.`))return;S.deudas=S.deudas.filter(x=>x.id!==id);S.sueltos=S.sueltos.filter(g=>g.deudaId!==id);for(const o of [S.hechos,S.ajustes])for(const k of Object.keys(o))if(k.endsWith('|'+id)||k==='d|'+id)delete o[k];save();render();toast('Eliminada')}
 
 /* =========================================================
    Vista: MI DINERO
@@ -1049,6 +1063,56 @@ function vMas(M){
     <div class="row wrap"><button class="btn ghost" onclick="exportar()">⬇ Descargar copia</button><button class="btn ghost" onclick="document.getElementById('imp').click()">⬆ Restaurar copia</button><button class="btn ghost" onclick="borrarTodo()">Borrar todo</button></div></div>
   <p class="disc">Esta app es una herramienta para organizar tu dinero. No soy un asesor financiero certificado ni doy recomendaciones de inversión. Para refinanciar, comprar cartera o invertir, consulta a tu banco o a una entidad vigilada por la Superintendencia Financiera.</p>`;
 }
+/* ---- Registrar algo que no estaba en el plan ---- */
+function menuRegistrar(){
+  const op=(t,d,fn)=>`<button type="button" class="opt" onclick="${fn}">${t}<small>${d}</small></button>`;
+  abrirModal(`<h3 id="modal-title">¿Qué quieres registrar?</h3><div class="opts">
+    ${op('🐜 Gasté algo','Café, comida, transporte, un antojo o un imprevisto','modalGasto()')}
+    ${S.deudas.length?op('💳 Aboné a una deuda','Un pago que no estaba en el plan','modalAbono()'):''}
+    ${op('💰 Me entró plata','Un festivo, una venta, un trabajo','modalExtra()')}
+    ${op('🐷 Metí o saqué de una cajita','Colchón, ahorro u otra',"cerrarModal();ir('colchon')")}
+  </div><p class="small muted" style="margin:12px 0 0">Los pagos que ya están en tu plan se marcan en su quincena, con el círculo.</p>
+  <div class="actions"><button type="button" class="btn ghost" onclick="cerrarModal()">Cerrar</button></div>`);
+}
+const fechaMin=()=>S.plan.inicio&&S.plan.inicio<=hoyISO()?S.plan.inicio:'';
+function camposMontoFecha(g){return `<div class="grid g2" style="gap:12px"><label class="f">¿Cuánto?<input class="in" id="su-m" type="number" inputmode="numeric" data-money min="1" step="any" required value="${g?g.monto:''}"></label><label class="f">¿Cuándo?<input class="in" id="su-f" type="date" required value="${g?g.fecha:hoyISO()}" min="${fechaMin()}" max="${hoyISO()}"></label></div>`}
+function selOrigen(){const cs=S.cajitas.filter(c=>saldoCajita(c.id)>0);return `<label class="f">¿De dónde salió la plata?<select class="in" id="su-o"><option value="">De mi plata de la quincena</option>${cs.map(c=>`<option value="${c.id}">${c.emoji} ${esc(c.nombre)} (tienes ${$f(saldoCajita(c.id))})</option>`).join('')}</select></label>`}
+function modalGasto(id){
+  const g=id&&S.sueltos.find(x=>x.id===id);
+  abrirModal(`<h3 id="modal-title">${g?'Editar gasto':'🐜 Gasté algo'}</h3><form class="fields" onsubmit="event.preventDefault();guardarSuelto('gasto','${id||''}')">
+  <label class="f">¿En qué?<input class="in" id="su-d" autocomplete="off" value="${g?esc(g.desc):''}" placeholder="Ej: Café, domicilio, taxi…"></label>
+  <div class="sugs" style="margin:0">${['Café','Comida','Domicilio','Transporte','Antojo','Salud'].map(n=>`<button type="button" onclick="document.getElementById('su-d').value='${n}'">${n}</button>`).join('')}</div>
+  ${camposMontoFecha(g)}${g?'':selOrigen()}
+  <div class="actions">${g?`<button type="button" class="btn ghost" onclick="borrarSuelto('${id}')">Eliminar</button>`:''}<button type="button" class="btn ghost" onclick="cerrarModal()">Cancelar</button><button class="btn">Guardar</button></div></form>`);
+}
+function modalAbono(deudaId,id){
+  const g=id&&S.sueltos.find(x=>x.id===id),act=motor().ds.filter(x=>x.real>0.5||(g&&x.id===g.deudaId));
+  if(!act.length){toast('No tienes deudas pendientes');return}
+  const sel=g?g.deudaId:deudaId;
+  abrirModal(`<h3 id="modal-title">${g?'Editar abono':'💳 Aboné a una deuda'}</h3><form class="fields" onsubmit="event.preventDefault();guardarSuelto('abono','${id||''}')">
+  <label class="f">¿A cuál?<select class="in" id="su-x">${act.map(x=>`<option value="${x.id}" ${x.id===sel?'selected':''}>${esc(x.d.nombre)} (debes ${$f(x.real)})</option>`).join('')}</select></label>
+  ${camposMontoFecha(g)}${g?'':selOrigen()}
+  <p class="small muted" style="margin:0">Baja lo que debes y el plan se reajusta. Si era la cuota normal del mes, mejor márcala en su quincena para que no cuente dos veces.</p>
+  <div class="actions">${g?`<button type="button" class="btn ghost" onclick="borrarSuelto('${id}')">Eliminar</button>`:''}<button type="button" class="btn ghost" onclick="cerrarModal()">Cancelar</button><button class="btn">Guardar</button></div></form>`);
+}
+function guardarSuelto(tipo,id){
+  const v=k=>{const e=document.getElementById(k);return e?e.value:''},m=+v('su-m')||0,fecha=v('su-f')||hoyISO(),origen=v('su-o'),g=id&&S.sueltos.find(x=>x.id===id);
+  if(m<=0){toast('Escribe cuánto fue');return}
+  const desc=tipo==='gasto'?(v('su-d').trim()||'Gasto hormiga'):'',deudaId=tipo==='abono'?v('su-x'):'';
+  if(tipo==='abono'){const x=motor().ds.find(y=>y.id===deudaId),debe=x.real+(g&&g.deudaId===deudaId?+g.monto:0);if(m>Math.ceil(debe)){toast(`Solo debes ${$f(debe)}: revisa el monto`);return}}
+  if(origen&&m>saldoCajita(origen)){toast(`En esa cajita solo tienes ${$f(saldoCajita(origen))}`);return}
+  conservar(()=>{
+    if(g){Object.assign(g,{desc,monto:m,fecha,deudaId});const mv=S.movs.find(x=>x.suelto===id);if(mv)Object.assign(mv,{monto:-m,fecha})}
+    else if(tipo==='gasto'&&origen)S.movs.push({id:uid(),cajitaId:origen,monto:-m,fecha,motivo:'gasto',desc});
+    else{const n={id:uid(),tipo,desc,monto:m,fecha,deudaId};S.sueltos.push(n);if(origen)S.movs.push({id:uid(),cajitaId:origen,monto:-m,fecha,motivo:'cuenta',suelto:n.id,desc:`Para abonar a ${S.deudas.find(d=>d.id===deudaId).nombre}`})}
+  });
+  cerrarModal();
+  if(tipo==='abono'){const x=motor().ds.find(y=>y.id===deudaId);toast(x.real<=0.5?`🎉 ¡${x.d.nombre} quedó pagada!`:`Abono guardado: ahora debes ${$f(x.real)}`)}
+  else toast(`Gasto guardado. Gastos hormiga del mes: ${$f(hormigaMes())}`);
+}
+const hormigaMes=()=>sum(S.sueltos.filter(g=>g.tipo==='gasto'&&g.fecha.slice(0,7)===hoyISO().slice(0,7)),g=>g.monto);
+function editarSuelto(id){const g=S.sueltos.find(x=>x.id===id);if(g)g.tipo==='abono'?modalAbono(g.deudaId,id):modalGasto(id)}
+function borrarSuelto(id){if(!confirm('¿Eliminar este registro?'))return;conservar(()=>{S.sueltos=S.sueltos.filter(g=>g.id!==id);S.movs=S.movs.filter(m=>m.suelto!==id)});cerrarModal();toast('Eliminado')}
 function modalExtra(){
   abrirModal(`<h3 id="modal-title">Registrar ingreso extra</h3><form class="fields" onsubmit="event.preventDefault();guardarExtra()">
   <label class="f">¿De dónde salió?<input class="in" id="e-d" required autocomplete="off" placeholder="Ej: Festivo 8 de diciembre"></label>
@@ -1082,7 +1146,7 @@ function guardarCaja(){
   S.movs.push(mov);save();cerrarModal();render();
   toast(`${meter?'Metiste':'Sacaste'} ${$f(m)}. ${cajita(f.id).nombre}: ${$f(saldoCajita(f.id))}`);
 }
-function borrarMovCaja(id){const m=S.movs.find(x=>x.id===id);if(!m||!confirm('¿Borrar este movimiento de la cajita?'))return;if(m.ref){delete S.hechos[m.ref.replace(/\|ap$/,'')];S.movs=S.movs.filter(x=>x.ref!==m.ref)}else S.movs=S.movs.filter(x=>x.id!==id);save();render()}
+function borrarMovCaja(id){const m=S.movs.find(x=>x.id===id);if(!m||!confirm('¿Borrar este movimiento de la cajita?'))return;if(m.suelto)S.sueltos=S.sueltos.filter(g=>g.id!==m.suelto);if(m.ref){delete S.hechos[m.ref.replace(/\|ap$/,'')];S.movs=S.movs.filter(x=>x.ref!==m.ref)}else S.movs=S.movs.filter(x=>x.id!==id);save();render()}
 function modalNuevaCajita(id){
   const c=id?cajita(id):{nombre:'',emoji:'🎁',meta:''};
   abrirModal(`<h3 id="modal-title">${id?'Editar':'Nueva'} cajita</h3><form class="fields" onsubmit="event.preventDefault();guardarCajita('${id||''}')">
