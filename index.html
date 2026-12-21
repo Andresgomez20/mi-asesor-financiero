@@ -52,6 +52,7 @@ nav svg{width:20px;height:20px;flex:none}
 .side-foot{margin-top:auto;font-size:12px;color:var(--muted);padding:10px}
 main{padding:30px 40px 90px;max-width:1080px;width:100%;min-width:0;outline:none}
 .mobile-nav{display:none}
+.resp .btn{white-space:nowrap;padding:6px 9px;font-size:12.5px}
 .reparto .rp{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:14px;border-top:1px solid rgba(127,127,127,.18)}
 .reparto .rp:first-child{border-top:0}
 .reparto .rp:last-child{font-weight:700}
@@ -439,7 +440,8 @@ function motor(cfg={}){
         else fijo({key:'m|'+m.id,tipo:'imprevisto',concepto:m.desc||'Gasto',monto:-v,deColchon:-v,nota:`Salió de ${c.emoji||''} ${c.nombre}`})}}
     // 2. Pagos obligatorios
     for(const g of S.gastos)if(g.frec==='quincenal'||+g.dia===q.s)add(`${q.fecha}|g|${g.id}`,'gasto',g.nombre,+g.monto);
-    for(const m of (movidos[q.fecha]||[])){const it=add(m.key,m.tipo,m.concepto,m.planned,Object.assign({},m.x,{_movido:1,movidoDesde:m.desde,nota:`Lo moviste del ${fC(m.desde)}`}));
+    for(const m of (movidos[q.fecha]||[])){let pl=m.planned;if(m.tipo==='deuda'&&m.x.deudaId&&!has(m.key)){const dx=ds.find(y=>y.id===m.x.deudaId);if(dx)pl=Math.min(pl,Math.ceil(dx.bal));if(pl<=0)continue} // nunca cobrar más de lo que se debe
+      const it=add(m.key,m.tipo,m.concepto,pl,Object.assign({},m.x,{_movido:1,movidoDesde:m.desde,nota:`Lo moviste del ${fC(m.desde)}`}));
       if(it&&it.deudaId){const x=ds.find(y=>y.id===it.deudaId);if(x&&it.tipo==='deuda')pagar(x,it);if(it.tipo==='interes'&&it.aplica)interesTot+=it.monto}}
     for(const x of ds){const d=x.d;if(x.bal<=0.5&&x.real<=0.5)continue;
       if(d.modo==='unico'){
@@ -513,7 +515,7 @@ function motor(cfg={}){
     out.push(res);
     if(!fin&&deuda<=0.5&&ds.length)fin=q.fecha;
     if(deuda<=0.5)libres++;
-    if(i>=5&&deuda<=0.5&&libres>=3&&q.fecha>=hoySlot&&!unaVez.some(u=>u.fecha>q.fecha))break;
+    if(i>=5&&deuda<=0.5&&libres>=3&&q.fecha>=hoySlot&&!unaVez.some(u=>u.fecha>q.fecha)&&!Object.keys(movidos).some(f=>f>q.fecha))break;
   }
   if(!ds.length)fin=null;
   const pendientes=out.filter(q=>q.fecha<hoy).flatMap(q=>q.items.filter(i=>!i.hecho&&!i.fijo));
@@ -575,7 +577,7 @@ function itemRow(it,conTipo){
   const cambiado=h&&it.monto!==it.planned&&it.planned;
   return `<div class="it ${h?'hecho':''} ${it.tipo==='abono'?'abono':''}">
     ${it.fijo?'<span class="chk on" aria-hidden="true">✓</span>':`<button class="chk ${h?'on':''}" role="checkbox" aria-checked="${h}" aria-label="${esc(it.concepto)}: ${h?'marcado como '+verbo:'marcar como '+verbo}" onclick="marcar('${it.key}',${it.planned})">${h?'✓':''}</button>`}
-    <div class="c" ${it.fijo?'':`role="button" tabindex="0" style="cursor:pointer" onclick="modalItem('${it.key}')" onkeydown="if(event.key==='Enter')modalItem('${it.key}')"`}><b>${esc(it.concepto)}</b><small>${conTipo?`<span class="pill ${tc}" style="font-size:11px;padding:1px 7px">${tn}</span> ${fC(it.fecha)} · `:''}${venc?'<span class="pill red" style="font-size:11px;padding:1px 7px">Sin marcar</span> ':''}${it.nota?esc(it.nota):''}${cambiado?` · planeado ${$f(it.planned)}`:''}${it.ajustado&&!h?' · monto cambiado':''}</small>${(it.tipo==='abono'||it.tipo==='apartado')&&!h&&!it.fijo?`<div class="row" style="gap:6px;margin-top:6px"><button class="btn ghost sm" onclick="event.stopPropagation();saltar('${it.key}')">No lo voy a hacer</button><button class="btn ghost sm" onclick="event.stopPropagation();modalItem('${it.key}','monto')">Otro monto</button></div>`:''}</div>
+    <div class="c" ${it.fijo?'':`role="button" tabindex="0" style="cursor:pointer" onclick="modalItem('${it.key}')" onkeydown="if(event.key==='Enter')modalItem('${it.key}')"`}><b>${esc(it.concepto)}</b><small>${conTipo?`<span class="pill ${tc}" style="font-size:11px;padding:1px 7px">${tn}</span> ${fC(it.fecha)}${it.nota?' · ':''}`:''}${venc&&!conTipo?'<span class="pill red" style="font-size:11px;padding:1px 7px">Sin marcar</span> ':''}${it.nota?esc(it.nota):''}${cambiado?` · planeado ${$f(it.planned)}`:''}${it.ajustado&&!h?' · monto cambiado':''}</small>${(it.tipo==='abono'||it.tipo==='apartado')&&!h&&!it.fijo?`<div class="row" style="gap:6px;margin-top:6px"><button class="btn ghost sm" onclick="event.stopPropagation();saltar('${it.key}')">No lo voy a hacer</button><button class="btn ghost sm" onclick="event.stopPropagation();modalItem('${it.key}','monto')">Otro monto</button></div>`:''}${venc&&!it.fijo?`<div class="row resp" style="gap:6px;margin-top:6px"><button class="btn ghost sm" onclick="event.stopPropagation();marcar('${it.key}',${it.monto})">${it.tipo==='ingreso'?'Sí me llegó':it.tipo==='ahorro'?'Sí lo guardé':'Sí lo pagué'}</button><button class="btn ghost sm" onclick="event.stopPropagation();${it.tipo==='ahorro'?'saltar':'modalNoPague'}('${it.key}')">${it.tipo==='ingreso'?'No me llegó':it.tipo==='ahorro'?'No lo guardé':'No lo pagué'}</button></div>`:''}</div>
     ${it.fijo?`<span class="m static ${['ingreso','desdeColchon','deApartado'].includes(it.tipo)?'pos':''}">${['ingreso','desdeColchon','deApartado'].includes(it.tipo)?'+':'−'}${$f(it.monto)}</span>`:`<button class="m ${it.tipo==='ingreso'?'pos':''}" aria-label="Opciones de ${esc(it.concepto)}" onclick="modalItem('${it.key}')">${it.tipo==='ingreso'?'+':'−'}${$f(it.monto)}</button>`}</div>`;
 }
 const ORDEN_G=[['ingreso','💰 Te entra'],['gasto','🧾 Gastos'],['deuda','💳 Deudas'],['interes','🔥 Intereses'],['imprevisto','🛟 Imprevistos'],['desdeColchon','🛟 Del colchón'],['colchon','🛟 Al colchón'],['ahorro','🐷 Al ahorro'],['deApartado','🎯 Lo que tenías apartado'],['apartado','🎯 Apartar (opcional)'],['abono','🚀 Adelantos (opcional)']];
@@ -677,16 +679,31 @@ function quitarHecho(key){delete S.hechos[key];syncMov(key,null)}
 function marcar(key,planned){let msg;conservar(()=>{if(Object.prototype.hasOwnProperty.call(S.hechos,key)){quitarHecho(key);msg='Marcado como pendiente'}else{const it=buscarItem(key);setHecho(key,planned,it);msg=it&&['colchon','ahorro','apartado'].includes(it.tipo)?`Listo: ${$f(planned)} quedaron en tu cajita 🐷`:'Listo ✓'}});toast(msg)}
 function marcarTodo(fecha){const M=motor(),q=M.slots.find(s=>s.fecha===fecha);if(!q)return;let n=0;for(const it of q.items)if(!it.hecho&&!it.fijo&&!ES_OPC(it)){setHecho(it.key,it.planned,it);n++}save();render();toast(`${n} movimientos marcados ✓`)}
 function marcarPasados(){const M=motor();let n=0;for(const it of M.pendientes){setHecho(it.key,it.planned,it);n++}save();render();toast(`${n} movimientos marcados ✓`)}
-function saltadosHTML(q){if(!q.saltados||!q.saltados.length)return '';return `<div class="grp">Decidiste no hacer</div>${q.saltados.map(s=>`<div class="it"><span class="chk na"></span><div class="c"><b style="text-decoration:line-through;color:var(--muted)">${esc(s.concepto)}</b><small>${$f(s.monto)} quedan libres para tu día a día</small></div><button class="btn ghost sm" onclick="deshacer('${s.key}')">Deshacer</button></div>`).join('')}`}
+function saltadosHTML(q){if(!q.saltados||!q.saltados.length)return '';return `<div class="grp">Decidiste no hacer</div>${q.saltados.map(s=>`<div class="it"><span class="chk na"></span><div class="c"><b style="text-decoration:line-through;color:var(--muted)">${esc(s.concepto)}</b><small>${s.tipo==='deuda'?`Sin pagar: ${$f(s.monto)} siguen en tu deuda`:`${$f(s.monto)} quedan libres para tu día a día`}</small></div><button class="btn ghost sm" onclick="deshacer('${s.key}')">Deshacer</button></div>`).join('')}`}
 function conservar(fn){const y=window.scrollY,ab=[...document.querySelectorAll('details[open]')].map(d=>d.id).filter(Boolean);fn();save();render();ab.forEach(id=>{const d=document.getElementById(id);if(d)d.open=true});window.scrollTo(0,y)}
-function saltar(key){conservar(()=>{S.ajustes[key]={saltar:true}});cerrarModal();toast('Listo: esa plata queda libre para tu día a día')}
+function saltar(key){conservar(()=>{if(Object.prototype.hasOwnProperty.call(S.hechos,key))quitarHecho(key);S.ajustes[key]={saltar:true}});cerrarModal();toast('Listo, el plan se reajustó')}
 function deshacer(key){conservar(()=>{delete S.ajustes[key]});cerrarModal();toast('Volvió a como estaba')}
-function mover(key,fecha){const it=buscarItem(key);conservar(()=>{if(key.startsWith('d|')){const d=S.deudas.find(x=>x.id===key.slice(2));if(d)d.fecha=fecha}else S.ajustes[key]={mover:fecha}});cerrarModal();toast(`Movido a la quincena del ${fC(fecha)}`)}
+function mover(key,fecha){conservar(()=>{if(Object.prototype.hasOwnProperty.call(S.hechos,key))quitarHecho(key);if(key.startsWith('d|')){const d=S.deudas.find(x=>x.id===key.slice(2));if(d)d.fecha=fecha}else S.ajustes[key]={mover:fecha}});cerrarModal();toast(`Movido a la quincena del ${fC(fecha)}`)}
 function cambiarPlan(key){const v=+document.getElementById('mp').value,it=buscarItem(key);if(it&&['abono','apartado','colchon','ahorro'].includes(it.tipo)&&window._dispPlan!=null&&v>window._dispPlan&&!confirm(`Esa quincena solo tienes ${$f(window._dispPlan)} disponibles. Si pones ${$f(v)} te faltarían ${$f(v-window._dispPlan)}. ¿Guardar igual?`))return;conservar(()=>{S.ajustes[key]={monto:Math.max(0,v||0)}});cerrarModal();toast('Monto cambiado en el plan')}
+const quincenasPara=(M,it)=>M.slots.filter(q=>q.fecha>=hoyISO()&&q.fecha!==it.fecha).slice(0,6);
+const sePuedeMover=it=>['gasto','deuda','interes','ingreso'].includes(it.tipo)&&!it.key.startsWith('u|');
+function botonesMover(M,it){return quincenasPara(M,it).map(q=>`<button type="button" class="opt" onclick="mover('${it.key}','${q.fecha}')">${fC(q.fecha)}<small>Ahí te sobran ${$k(totales(q).sobra)}</small></button>`).join('')}
+function noLlego(key){conservar(()=>setHecho(key,0));cerrarModal();toast('Anotado: esa plata no llegó')}
+function modalNoPague(key){
+  const it=buscarItem(key);if(!it)return;const M=motor(),ing=it.tipo==='ingreso',cuota=it.tipo==='deuda'&&!key.startsWith('d|');
+  const d=it.deudaId&&S.deudas.find(x=>x.id===it.deudaId);
+  const extra=ing?`<button type="button" class="opt" onclick="noLlego('${key}')">No me va a llegar<small>Se cuenta como $ 0</small></button>`
+    :it.tipo==='gasto'?`<button type="button" class="opt" onclick="saltar('${key}')">Ya no lo voy a pagar<small>Se quita de esa quincena</small></button>`
+    :cuota?`<button type="button" class="opt" onclick="saltar('${key}')">Dejarla sin fecha<small>La sigues debiendo y el plan continúa con las próximas cuotas</small></button>`:'';
+  abrirModal(`<h3 id="modal-title">${ing?'No te llegó':'No pagaste'}: ${esc(it.concepto)}</h3><p class="muted" style="margin:-6px 0 14px">${$f(it.monto)} · era del ${fC(it.fecha)}</p>
+  ${sePuedeMover(it)?`<div class="small muted" style="margin-bottom:6px">${ing?'¿Cuándo te llega?':'¿Cuándo lo vas a pagar?'}</div><div class="opts c2">${botonesMover(M,it)}</div>`:''}
+  ${extra?`<div class="opts" style="margin-top:10px">${extra}</div>`:''}
+  ${d?`<p class="small muted" style="margin:12px 0 0">Pregunta en ${esc(d.nombre)} si te cobran mora: la app no la calcula.</p>`:''}
+  <div class="actions"><button type="button" class="btn ghost" onclick="cerrarModal()">Cancelar</button></div>`);
+}
 function modalItem(key,abrir){
   const it=buscarItem(key);if(!it)return;const M=motor(),aj=S.ajustes[key],ing=it.tipo==='ingreso';
-  const sigs=M.slots.filter(q=>q.fecha>it.fecha).slice(0,6),todas=M.slots.filter(q=>q.fecha>=hoyISO()||q.fecha>=it.fecha).slice(0,10);
-  const unico=key.startsWith('d|'),puedeMover=['gasto','deuda','interes'].includes(it.tipo)&&!key.startsWith('u|');
+  const unico=key.startsWith('d|'),puedeMover=sePuedeMover(it),pasado=it.fecha<hoyISO();
   const op=(t,s,fn,cls='')=>`<button type="button" class="opt ${cls}" onclick="${fn}">${t}${s?`<small>${s}</small>`:''}</button>`;
   abrirModal(`<h3 id="modal-title">${esc(it.concepto)}</h3><p class="muted" style="margin:-6px 0 14px">${fL(it.fecha)} · ${it.hecho?'hecho por':'planeado'} <b>${$f(it.monto)}</b>${it.movidoDesde?` · lo moviste del ${fC(it.movidoDesde)}`:''}</p>
   <div class="opts">
@@ -694,12 +711,12 @@ function modalItem(key,abrir){
     ${op(`Fue otro monto`,`Lo marco como ${ing?'recibido':'pagado'} con el monto real`,`verPanel('x-real','mm')`)}
     ${(it.tipo==='abono'||it.tipo==='apartado'||it.tipo==='colchon'||it.tipo==='ahorro')&&!it.hecho?op('Cambiar el monto','Solo para esta quincena',`verPanel('x-plan','mp')`)+op('No lo voy a hacer','Esa plata queda libre para tu día a día',`saltar('${key}')`):''}
     ${it.tipo==='gasto'&&!it.hecho&&!key.startsWith('u|')?op('Cambiar el monto solo esta quincena','Por ejemplo, este mes el mercado sale más caro',`verPanel('x-plan','mp')`):''}
-    ${puedeMover&&!it.hecho?op('Moverlo a otra quincena',unico?'Elige cuándo lo vas a pagar':'Pagarlo más adelante',`verPanel('x-mov')`):''}
+    ${pasado||it.hecho?(puedeMover||it.tipo==='gasto'||ing?op(ing?'No me llegó':'No lo pagué',it.hecho?'Quita la marca y elige qué hacer':'Muévelo a otra quincena o quítalo',`modalNoPague('${key}')`):''):puedeMover?op('Moverlo a otra quincena',ing?'Me llega más adelante':unico?'Elige cuándo lo vas a pagar':'Pagarlo más adelante',`verPanel('x-mov')`):''}
     ${aj&&!it.hecho?op('Volver a como estaba','Deshace el cambio que hiciste',`deshacer('${key}')`):''}
   </div>
   <form class="fields" id="x-real" hidden style="margin-top:14px" onsubmit="event.preventDefault();guardarMonto('${key}')"><label class="f">¿Cuánto fue de verdad?<input class="in" id="mm" type="number" inputmode="numeric" data-money min="0" step="any" required value="${it.monto}"></label>${ing?'<p class="small muted" style="margin:0">Si no llegó, pon 0.</p>':''}<button class="btn">Guardar como ${ing?'recibido':'pagado'}</button></form>
   <form class="fields" id="x-plan" hidden style="margin-top:14px" onsubmit="event.preventDefault();cambiarPlan('${key}')"><label class="f">Nuevo monto planeado<input class="in" id="mp" type="number" inputmode="numeric" data-money min="0" step="any" required value="${it.monto}"></label>${['abono','apartado','colchon','ahorro'].includes(it.tipo)?(()=>{const q=M.slots.find(s=>s.fecha===it.fecha),disp=q?Math.max(0,Math.round(q.libre+it.monto)):0;window._dispPlan=disp;const d=it.deudaId&&S.deudas.find(x=>x.id===it.deudaId);return `<p class="small muted" style="margin:0">Esa quincena tienes disponibles <b>${$f(disp)}</b> para esto (lo que sobra sin contar este movimiento).${d&&d.soloTotal?` ${esc(d.nombre)} solo recibe el pago completo: si no alcanza para pagarla toda, lo que pongas se guarda en una cajita.`:''}</p>`})():'<span></span>'}<button class="btn">Cambiar en el plan</button></form>
-  <div id="x-mov" hidden style="margin-top:14px"><div class="small muted" style="margin-bottom:6px">¿A qué quincena lo pasas?</div><div class="opts c2">${(unico?todas:sigs).filter(q=>q.fecha!==it.fecha).map(q=>op(fC(q.fecha),`Ahí te sobran ${$k(totales(q).sobra)}`,`mover('${key}','${q.fecha}')`)).join('')}</div></div>
+  <div id="x-mov" hidden style="margin-top:14px"><div class="small muted" style="margin-bottom:6px">¿A qué quincena lo pasas?</div><div class="opts c2">${botonesMover(M,it)}</div></div>
   <div class="actions"><button type="button" class="btn ghost" onclick="cerrarModal()">Cerrar</button></div>`);
   if(abrir==='monto')verPanel('x-plan','mp');
 }
@@ -729,12 +746,14 @@ function vHoy(M){
     <div class="card"><div class="stack">
       ${[['1','Tus ingresos','Salario, auxilios, arriendos… y si llegan el 15, el 30 o cada quincena.','dinero'],['2','Tus gastos fijos','Arriendo, mercado, servicios, transporte, con su día de pago.','dinero'],['3','Tus deudas','Cuánto debes, la cuota y el día en que la pagas.','deudas']].map(([n,t,d,v])=>`<div class="row" style="align-items:flex-start;gap:14px"><span class="pill green" style="font-size:14px;padding:4px 11px">${n}</span><div style="flex:1"><b>${t}</b><div class="muted small">${d}</div></div><button class="btn sm" onclick="ir('${v}')">Ir</button></div>`).join('')}
     </div><div class="row wrap" style="margin-top:16px"><button class="btn ghost" onclick="cargarEjemplo()">Ver con datos de ejemplo</button><button class="btn ghost" onclick="document.getElementById('imp').click()">Restaurar una copia</button></div></div>`;return}
-  const pendPas=M.pendientes,a=actual?avance(actual):null,E=S.plan.colchon?estadoColchon(M):null;
+  const ordP={deuda:0,interes:0,gasto:1,ingreso:2},pendPas=M.pendientes.slice().sort((a,b)=>(ordP[a.tipo]??3)-(ordP[b.tipo]??3)),a=actual?avance(actual):null,E=S.plan.colchon?estadoColchon(M):null;
   const pct=a&&a.n?Math.round(a.h/a.n*100):0;
   el.innerHTML=`
   <h1>${h<12?'Buenos días':h<19?'Buenas tardes':'Buenas noches'} 👋</h1>
   <p class="sub">${fL(hoy)}</p>
-  ${pendPas.length?`<div class="tip red" style="margin-bottom:14px"><div class="ic">⏰</div><div class="tx"><b>Tienes ${pendPas.length} movimiento${pendPas.length>1?'s':''} sin marcar de quincenas pasadas</b><p>El plan supone que pasaron tal cual. Márcalos, o toca cada uno si algo fue distinto.</p></div><button class="btn sm" onclick="marcarPasados()">Marcar todo</button></div>`:''}
+  ${pendPas.length?`<details class="card sec" id="pend-pasados" style="border-color:var(--red);margin-bottom:14px" open><summary><div><h2>¿Hiciste esto? (${pendPas.length})</h2><div class="small muted">Quedó sin marcar en quincenas que ya pasaron. Si algo no lo pagaste, puedes moverlo.</div></div><span class="caret">${ico('down')}</span></summary>
+    ${pendPas.slice(0,8).map(i=>itemRow(i,true)).join('')}${pendPas.length>8?`<div class="small muted" style="padding-top:8px">y ${pendPas.length-8} más: aparecen cuando respondas estos.</div>`:''}
+    <button class="btn sm" style="margin-top:12px" onclick="marcarPasados()">Sí hice todo (${pendPas.length})</button></details>`:''}
   ${actual?`<div class="card hero">
     <div class="row between wrap"><div><div class="muted small">${diasHasta(actual.fecha)===0?'Tu quincena es hoy':'Tu próxima quincena'}</div><h2 style="font-size:21px;margin-top:2px">${fL(actual.fecha)}</h2></div>${cuando(actual.fecha)?`<span class="pill" style="background:rgba(255,255,255,.18);color:#fff">${cuando(actual.fecha)}</span>`:''}</div>
     ${resumen3(actual,true)}
