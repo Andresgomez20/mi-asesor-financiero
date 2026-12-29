@@ -371,6 +371,9 @@ details.q>summary{padding:16px 18px}
 .sem:disabled{cursor:default}
 .sem.cur{border:2px solid var(--ink)}
 .sem small .ph{width:12px;height:12px;vertical-align:-1.5px;margin-right:2px}.sem.ok small .ph{width:14px;height:14px}
+.sem.fz{border:2px solid var(--s-amber)}
+.tres{grid-template-columns:repeat(3,1fr)!important}.tres .sem{--k:22%}
+.tip.dos{flex-wrap:wrap}.tip.dos .tx{flex:1 1 calc(100% - 50px)}.tip.dos>.btn{margin-left:0}.tip.dos>.btn:nth-child(3){margin-left:50px}
 .cal4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
 .sem:not(:disabled):hover{filter:brightness(.96)}
 .ley{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:13px;color:var(--muted)}.ley .sem{width:26px;min-height:26px;flex:none;cursor:default}
@@ -516,7 +519,7 @@ function ensureCajitas(s){
   s.imprevistos=[];
 }
 const cajita=id=>S.cajitas.find(c=>c.id===id);
-const saldoCajita=(id,hasta=hoyISO())=>sum(S.movs.filter(m=>m.cajitaId===id&&(m.fecha<=hasta||m.inicial||m.ref||m.reto)),m=>m.monto);
+const saldoCajita=(id,hasta=hoyISO())=>sum(S.movs.filter(m=>m.cajitaId===id&&(m.fecha<=hasta||m.inicial||m.ref||m.reto||m.retoDe)),m=>m.monto);
 function ensureCajita(id,deudaId){if(cajita(id))return;if(id==='ahorro')S.cajitas.push({id:'ahorro',nombre:'Ahorro',emoji:'🐷',tipo:'ahorro'});else if(deudaId){const d=S.deudas.find(x=>x.id===deudaId);S.cajitas.push({id,nombre:`Para ${d?d.nombre:'una deuda'}`,emoji:'🎯',tipo:'deuda',deudaId})}}
 function load(){try{return migrar(JSON.parse(localStorage.getItem(KEY)))}catch(e){return migrar(null)}}
 let S=load();
@@ -536,9 +539,10 @@ const RETO_SUMA=1176;    // 1+2+…+48
 const retoMonto=(R,n)=>R.orden==='asc'?R.paso*n:R.orden==='igual'?R.paso*24.5:R.paso*(49-n);
 function retoSemanas(R){
   const out=[];for(let m=1;m<=12;m++)for(let w=1;w<=4;w++){const n=(m-1)*4+w,mm=String(m).padStart(2,'0'),d1=(w-1)*7+1,d2=w===4?ultimoDia(R.anio,m):w*7;
-    out.push({n,m,w,monto:retoMonto(R,(R.puestos||{})[n]||n),cambiada:!!(R.puestos||{})[n],ini:`${R.anio}-${mm}-${String(d1).padStart(2,'0')}`,fin:`${R.anio}-${mm}-${d2}`.replace(/-(\d)$/,'-0$1'),d1,d2,slot:w>2?fechaSlot(R.anio,m,15):m===1?fechaSlot(R.anio-1,12,30):fechaSlot(R.anio,m-1,30)})}
+    out.push({n,m,w,monto:retoMonto(R,(R.puestos||{})[n]||n),cambiada:!!(R.puestos||{})[n],ini:`${R.anio}-${mm}-${String(d1).padStart(2,'0')}`,fin:`${R.anio}-${mm}-${d2}`.replace(/-(\d)$/,'-0$1'),d1,d2,slot:(R.quincena||{})[n]||(w>2?fechaSlot(R.anio,m,15):m===1?fechaSlot(R.anio-1,12,30):fechaSlot(R.anio,m-1,30)),forz:(R.forzadas||{})[n]})}
   return out;
 }
+const nomCaja=id=>{const c=S.cajitas.find(x=>x.id===id);return c?c.nombre:'tu cajita'};
 const retoHechas=()=>new Map((S.movs||[]).filter(m=>m.reto).map(m=>[m.reto,m]));
 function motor(cfg={}){
   /* Cada quincena se cierra sola: lo que te sobra NO pasa a la siguiente.
@@ -555,7 +559,7 @@ function motor(cfg={}){
     .sort(P.estrategia==='bola'?(a,b)=>a.bal-b.bal||b.r-a.r:(a,b)=>b.r-a.r||a.bal-b.bal);
   const MV=S.movs||[],refs=new Set(MV.filter(m=>m.ref).map(m=>m.ref)),bal={},B=id=>bal[id]||0,addB=(id,v)=>{bal[id]=B(id)+v};
   const apId=x=>'d-'+x.id;
-  const RT=cfg.reto||S.reto,rSem=RT?retoSemanas(RT):[],rHechas=retoHechas(),rNo=[];
+  const RT=cfg.reto||S.reto,rSem=RT?retoSemanas(RT):[],rHechas=retoHechas(),rNo=[],rForz=[];
   let colchonHoy=0,interesTot=0,abonosTot=0,fin=null,libres=0;
   const out=[],alertas=[],bajos=[],AJ=S.ajustes||{},movidos={};
   for(let i=0;i<slots.length;i++){
@@ -579,10 +583,9 @@ function motor(cfg={}){
       (u.gastos||[]).forEach((g,k)=>{if(+g.m>0){const kk=`u|${u.id}|${k}`,it=add(kk,g.fondo?'ahorro':'gasto',`${u.nombre}: ${g.n||'Gasto'}`,+g.m);if(it&&g.fondo&&it.aplica&&!refs.has(kk))addB('ahorro',it.monto)}})}
     for(const e of S.extras)if(slotIn(e.fecha)===q.fecha){fijo({key:'x|'+e.id,tipo:'ingreso',concepto:e.desc,monto:+e.monto,nota:'Ingreso extra recibido'});caja+=+e.monto}
     // 1b. Lo que metiste o sacaste de tus cajitas
-    for(const m of MV){if(slotOf(m.fecha)!==q.fecha)continue;const c=S.cajitas.find(x=>x.id===m.cajitaId)||{nombre:'una cajita',tipo:'otro'},v=+m.monto||0;
+    for(const m of MV){if(slotOf(m.fecha)!==q.fecha)continue;if(m.reto||m.retoDe){rMov.push(m);continue}const c=S.cajitas.find(x=>x.id===m.cajitaId)||{nombre:'una cajita',tipo:'otro'},v=+m.monto||0;
       addB(m.cajitaId,v);const ini=m.inicial||m.fecha<(P.inicio||'');
-      if(v>0){if(m.reto&&!ini)rMov.push(m)
-        else if(!m.ref&&!ini){caja-=v;fijo({key:'m|'+m.id,tipo:c.tipo==='colchon'?'colchon':c.tipo==='ahorro'?'ahorro':c.tipo==='reto'?'reto':'apartado',concepto:`Metiste a ${c.nombre}`,monto:v,nota:m.desc||'Registrado en tus cajitas'})}}
+      if(v>0){if(!m.ref&&!ini){caja-=v;fijo({key:'m|'+m.id,tipo:c.tipo==='colchon'?'colchon':c.tipo==='ahorro'?'ahorro':c.tipo==='reto'?'reto':'apartado',concepto:`Metiste a ${c.nombre}`,monto:v,nota:m.desc||'Registrado en tus cajitas'})}}
       else if(v<0){if(m.motivo==='cuenta'){caja+=-v;fijo({key:'m|'+m.id,tipo:m.ref?'deApartado':'desdeColchon',concepto:`${m.ref?'Usas lo apartado en':'Sacaste de'} ${c.nombre}`,monto:-v,nota:m.desc||'Pasó a tu cuenta'})}
         else fijo({key:'m|'+m.id,tipo:'imprevisto',concepto:m.desc||'Gasto',monto:-v,deColchon:-v,nota:`Salió de ${c.nombre}`})}}
     // 2. Pagos obligatorios
@@ -660,9 +663,16 @@ function motor(cfg={}){
       }
     }
     // 6. Reto de ahorro: sale de lo que te queda libre, sin quitarle a las deudas ni al colchón
-    for(const m of rMov){caja-=+m.monto;items.push({key:'r|'+m.reto,tipo:'reto',concepto:`Semana ${m.reto} del reto`,monto:+m.monto,planned:+m.monto,hecho:true,aplica:true,fecha:q.fecha,nota:'Metido a la cajita'})}
+    for(const m of rMov){const v=+m.monto||0;addB(m.cajitaId,v);
+      if(m.retoDe){caja-=v;fijo({key:'m|'+m.id,tipo:'desdeColchon',concepto:`Sacaste de ${nomCaja(m.cajitaId)} para la semana ${m.retoDe}`,monto:-v});continue}
+      if(m.inicial){caja+=v;fijo({key:'m|'+m.id+'z',tipo:'desdeColchon',concepto:`Plata que tenías aparte para la semana ${m.reto}`,monto:v})}
+      caja-=v;items.push({key:'r|'+m.reto,tipo:'reto',concepto:`Semana ${m.reto} del reto`,monto:v,planned:v,hecho:true,aplica:true,fecha:q.fecha,nota:'Metido a la cajita'})}
     if(fut)for(const w of rSem){if(w.slot!==q.fecha||rHechas.has(w.n))continue;
-      if(retoCabe(caja,w.monto)){add(`r|${w.n}`,'reto',`Semana ${w.n} del reto`,w.monto,{sugerido:true,nota:`Del ${w.d1} al ${fC(w.fin)}`});addB('reto',w.monto)}else rNo.push(w.n)}
+      const cabe=retoCabe(caja,w.monto),f=w.forz;if(!cabe&&f===undefined){rNo.push(w.n);continue}
+      let nota=`Del ${w.d1} al ${fC(w.fin)}`;
+      if(f){const d=f==='inicial'?w.monto:Math.min(w.monto,Math.max(0,B(f)));if(d>0){if(f!=='inicial')addB(f,-d);caja+=d;fijo({key:'rz|'+w.n,hecho:false,tipo:'desdeColchon',concepto:f==='inicial'?`Plata que tienes aparte para la semana ${w.n}`:`Sacas de ${nomCaja(f)} para la semana ${w.n}`,monto:d})}nota+=f==='inicial'?' · con plata aparte':` · con plata de ${nomCaja(f)}`}
+      else if(!cabe){rForz.push(w.n);nota+=' · la agregaste tú'}
+      add(`r|${w.n}`,'reto',`Semana ${w.n} del reto`,w.monto,{sugerido:true,forzado:f!==undefined,nota});addB('reto',w.monto)}
     if(fut&&caja<-500&&!alertas.some(a=>a.fecha===q.fecha))alertas.push({fecha:q.fecha,falta:-caja,porReparto:true});
     const deuda=sum(ds,x=>x.bal),apartado=sum(ds,x=>B(apId(x))),colchon=B('colchon'),fondo=B('ahorro');
     const res={...q,prev:out.length?out[out.length-1].fecha:null,items,saltados,libre:caja,caja,cajaIni:0,sobraAntes,sacado,colIni,colchon,deuda,fondo,apartado,ahorrando:q.ahorrando||null};
@@ -675,7 +685,7 @@ function motor(cfg={}){
   }
   if(!ds.length)fin=null;
   const pendientes=out.filter(q=>q.fecha<hoy).flatMap(q=>q.items.filter(i=>!i.hecho&&!i.fijo));
-  return {slots:out,ds,fin,retoNo:rNo,bajos,colchon:meta,colchonHoy,fondo:B('ahorro'),fondoReal:saldoCajita('ahorro'),ok:!ds.length||!!fin,interesTot,abonosTot,alertas,hoySlot,pendientes,debeHoy:sum(ds,x=>x.real),slotOf,slotIn};
+  return {slots:out,ds,fin,retoNo:rNo,retoForz:rForz,bajos,colchon:meta,colchonHoy,fondo:B('ahorro'),fondoReal:saldoCajita('ahorro'),ok:!ds.length||!!fin,interesTot,abonosTot,alertas,hoySlot,pendientes,debeHoy:sum(ds,x=>x.real),slotOf,slotIn};
 }
 const ingMes=x=>(+x.monto||0)*(x.frec==='quincenal'?2:1);
 function resumen(M){
@@ -743,12 +753,12 @@ function itemRow(it,conTipo){
   const verbo=it.tipo==='ingreso'?'recibido':'pagado';
   const cambiado=h&&it.monto!==it.planned&&it.planned;
   return `<div class="it ${h?'hecho':''} ${it.tipo==='abono'||it.tipo==='apartado'?'abono':''}">
-    ${it.fijo?'<span class="chk on" aria-hidden="true">✓</span>':`<button class="chk ${h?'on':''}" role="checkbox" aria-checked="${h}" aria-label="${esc(it.concepto)}: ${h?'marcado como '+verbo:'marcar como '+verbo}" onclick="marcar('${it.key}',${it.planned})">${h?'✓':''}</button>`}
+    ${it.fijo&&!h?'<span class="chk na" aria-hidden="true"></span>':it.fijo?'<span class="chk on" aria-hidden="true">✓</span>':`<button class="chk ${h?'on':''}" role="checkbox" aria-checked="${h}" aria-label="${esc(it.concepto)}: ${h?'marcado como '+verbo:'marcar como '+verbo}" onclick="marcar('${it.key}',${it.planned})">${h?'✓':''}</button>`}
     ${bdgItem(it)}
     <div class="c" ${it.fijo?'':`role="button" tabindex="0" style="cursor:pointer" onclick="modalItem('${it.key}')" onkeydown="if(event.key==='Enter')modalItem('${it.key}')"`}><b>${esc(it.concepto)}</b><small>${conTipo?`<span class="pill ${tc}" style="font-size:11px;padding:1px 7px">${tn}</span> ${fC(it.fecha)}${it.nota?' · ':''}`:''}${venc&&!conTipo?'<span class="pill red" style="font-size:11px;padding:1px 7px">Sin marcar</span> ':''}${it.nota?esc(it.nota):''}${cambiado?` · planeado ${$f(it.planned)}`:''}${it.ajustado&&!h?' · monto cambiado':''}</small></div>
-    ${it.key.startsWith('s|')?`<button class="m" aria-label="Editar ${esc(it.concepto)}" onclick="editarSuelto('${it.key.slice(2)}')">−${$f(it.monto)} ✎</button>`:it.fijo?`<span class="m static ${['ingreso','desdeColchon','deApartado'].includes(it.tipo)?'pos':''}">${['ingreso','desdeColchon','deApartado'].includes(it.tipo)?'+':'−'}${$f(it.monto)}</span>`:`<button class="m ${it.tipo==='ingreso'?'pos':''}" aria-label="Opciones de ${esc(it.concepto)}" onclick="modalItem('${it.key}')">${it.tipo==='ingreso'?'+':'−'}${$f(it.monto)}</button>`}${(it.tipo==='abono'||it.tipo==='apartado')&&!h&&!it.fijo?`<div class="acts"><button class="btn ghost sm" onclick="event.stopPropagation();saltar('${it.key}')">No lo voy a hacer</button><button class="btn ghost sm" onclick="event.stopPropagation();modalItem('${it.key}','monto')">Otro monto</button></div>`:''}${it.tipo==='reto'&&!h&&S.reto&&S.reto.orden!=='igual'?`<div class="acts"><button class="btn ghost sm" onclick="event.stopPropagation();modalCambio(${+it.key.slice(2)})">${ic('cambio')}Cambiar monto</button></div>`:''}${venc&&!it.fijo?`<div class="acts"><button class="btn ghost sm" onclick="event.stopPropagation();marcar('${it.key}',${it.monto})">${it.tipo==='ingreso'?'Sí me llegó':it.tipo==='ahorro'?'Sí lo guardé':'Sí lo pagué'}</button><button class="btn ghost sm" onclick="event.stopPropagation();${it.tipo==='ahorro'?'saltar':'modalNoPague'}('${it.key}')">${it.tipo==='ingreso'?'No me llegó':it.tipo==='ahorro'?'No lo guardé':'No lo pagué'}</button></div>`:''}</div>`;
+    ${it.key.startsWith('s|')?`<button class="m" aria-label="Editar ${esc(it.concepto)}" onclick="editarSuelto('${it.key.slice(2)}')">−${$f(it.monto)} ✎</button>`:it.fijo?`<span class="m static ${['ingreso','desdeColchon','deApartado'].includes(it.tipo)?'pos':''}">${['ingreso','desdeColchon','deApartado'].includes(it.tipo)?'+':'−'}${$f(it.monto)}</span>`:`<button class="m ${it.tipo==='ingreso'?'pos':''}" aria-label="Opciones de ${esc(it.concepto)}" onclick="modalItem('${it.key}')">${it.tipo==='ingreso'?'+':'−'}${$f(it.monto)}</button>`}${(it.tipo==='abono'||it.tipo==='apartado')&&!h&&!it.fijo?`<div class="acts"><button class="btn ghost sm" onclick="event.stopPropagation();saltar('${it.key}')">No lo voy a hacer</button><button class="btn ghost sm" onclick="event.stopPropagation();modalItem('${it.key}','monto')">Otro monto</button></div>`:''}${it.tipo==='reto'&&!h&&S.reto&&S.reto.orden!=='igual'?`<div class="acts"><button class="btn ghost sm" onclick="event.stopPropagation();modalCambio(${+it.key.slice(2)})">${ic('cambio')}Cambiar monto</button><button class="btn ghost sm" onclick="event.stopPropagation();modalQuincena(${+it.key.slice(2)})">Otra quincena</button></div>`:''}${venc&&!it.fijo?`<div class="acts"><button class="btn ghost sm" onclick="event.stopPropagation();marcar('${it.key}',${it.monto})">${it.tipo==='ingreso'?'Sí me llegó':it.tipo==='ahorro'?'Sí lo guardé':'Sí lo pagué'}</button><button class="btn ghost sm" onclick="event.stopPropagation();${it.tipo==='ahorro'?'saltar':'modalNoPague'}('${it.key}')">${it.tipo==='ingreso'?'No me llegó':it.tipo==='ahorro'?'No lo guardé':'No lo pagué'}</button></div>`:''}</div>`;
 }
-const ORDEN_G=[['ingreso','Te entra'],['gasto','Gastos'],['hormiga','Gastos hormiga'],['deuda','Deudas'],['interes','Intereses'],['imprevisto','Imprevistos'],['desdeColchon','Del colchón'],['colchon','Al colchón'],['ahorro','Al ahorro'],['reto','Reto de ahorro, si quieres'],['deApartado','Lo que tenías apartado'],['apartado','Apartar, si quieres'],['abono','Adelantar deudas, si quieres']];
+const ORDEN_G=[['ingreso','Te entra'],['gasto','Gastos'],['hormiga','Gastos hormiga'],['deuda','Deudas'],['interes','Intereses'],['imprevisto','Imprevistos'],['desdeColchon','De tus cajitas'],['colchon','Al colchón'],['ahorro','Al ahorro'],['reto','Reto de ahorro, si quieres'],['deApartado','Lo que tenías apartado'],['apartado','Apartar, si quieres'],['abono','Adelantar deudas, si quieres']];
 function itemsAgrupados(items){
   return ORDEN_G.map(([t,n])=>{const g=items.filter(i=>i.tipo===t);return g.length?`<div class="grp">${n}${g.length>1?`<span class="num">${$f(sum(g,i=>i.monto))}</span>`:''}</div>${g.map(i=>itemRow(i)).join('')}`:''}).join('');
 }
@@ -787,7 +797,7 @@ function partida(t,fina){
 function resumen3(q,claro){
   const t=totales(q),fila=(tipo,txt,v,c='')=>`<div class="rp ${c}">${bdg(CAT[tipo][0],CAT[tipo][1],'sm')}<span>${txt}</span><b class="num">${v}</b></div>`;
   const opc=' <span class="opc">opcional</span>',nom=i=>esc(i.concepto.replace(/^(Adelanto a|Abono a|Pago total de|Apartar para pagar) /,'').replace(/ completo$/,''));
-  const falta=q.libre<0,porElegir=q.items.some(i=>i.ajustado&&['abono','apartado','colchon','ahorro'].includes(i.tipo));
+  const falta=q.libre<0,porElegir=q.items.some(i=>i.forzado||i.ajustado&&['abono','apartado','colchon','ahorro'].includes(i.tipo));
   return `<div class="cab"><div><div class="l">${falta?(porElegir?'Te faltan: elegiste guardar o adelantar más de lo que sobra':q.fecha<hoyISO()?'Gastaste de más':'Te faltan, ni con el colchón alcanza'):'Te queda libre para el día a día'}</div><div class="monto ${falta&&!claro?'neg':''}">${$f(Math.abs(q.libre))}</div></div>
     <div class="l">de ${$f(t.ent+t.desde+t.deAp)} que ${t.desde+t.deAp?'tienes':'te entran'}</div></div>
   ${partida(t)}
@@ -851,7 +861,7 @@ function syncMov(key,monto,it){
 }
 function setHecho(key,monto,it){it=it||buscarItem(key);syncMov(key,monto,it);S.hechos[key]=monto}
 function quitarHecho(key){delete S.hechos[key];syncMov(key,null)}
-function marcar(key,planned){if(key.startsWith('r|')){const n=+key.slice(2),it=buscarItem(key);if(retoHechas().has(n))quitarReto(n);else guardarReto(n,planned,'',it&&it.fecha);return}let msg;conservar(()=>{if(Object.prototype.hasOwnProperty.call(S.hechos,key)){quitarHecho(key);msg='Marcado como pendiente'}else{const it=buscarItem(key);setHecho(key,planned,it);msg=it&&['colchon','ahorro','apartado'].includes(it.tipo)?`Listo: ${$f(planned)} quedaron en tu cajita 🐷`:'Listo ✓'}});toast(msg)}
+function marcar(key,planned){if(key.startsWith('r|')){const n=+key.slice(2),it=buscarItem(key);if(retoHechas().has(n))quitarReto(n);else guardarReto(n,planned,(S.reto.forzadas||{})[n]||'',it&&it.fecha);return}let msg;conservar(()=>{if(Object.prototype.hasOwnProperty.call(S.hechos,key)){quitarHecho(key);msg='Marcado como pendiente'}else{const it=buscarItem(key);setHecho(key,planned,it);msg=it&&['colchon','ahorro','apartado'].includes(it.tipo)?`Listo: ${$f(planned)} quedaron en tu cajita 🐷`:'Listo ✓'}});toast(msg)}
 function marcarTodo(fecha){const M=motor(),q=M.slots.find(s=>s.fecha===fecha);if(!q)return;let n=0;for(const it of q.items)if(!it.hecho&&!it.fijo&&!ES_OPC(it)){setHecho(it.key,it.planned,it);n++}save();render();toast(`${n} movimientos marcados ✓`)}
 function marcarPasados(){const M=motor();let n=0;for(const it of M.pendientes){setHecho(it.key,it.planned,it);n++}save();render();toast(`${n} movimientos marcados ✓`)}
 function saltadosHTML(q){if(!q.saltados||!q.saltados.length)return '';return `<div class="grp">Decidiste no hacer</div>${q.saltados.map(s=>`<div class="it"><span class="chk na"></span><div class="c"><b style="text-decoration:line-through;color:var(--muted)">${esc(s.concepto)}</b><small>${s.tipo==='deuda'?`Sin pagar: ${$f(s.monto)} siguen en tu deuda`:`${$f(s.monto)} quedan libres para tu día a día`}</small></div><button class="btn ghost sm" onclick="deshacer('${s.key}')">Deshacer</button></div>`).join('')}`}
@@ -1086,15 +1096,15 @@ const $s=n=>'$'+(n/1000).toLocaleString('es-CO',{maximumFractionDigits:1})+' mil
 function retoActual(){const h=retoHechas(),hoy=hoyISO();return retoSemanas(S.reto).find(w=>!h.has(w.n)&&w.fin>=hoy)||null}
 function vReto(M){
   const act=!!S.reto,Rt=act?S.reto:(rDraft=rDraft||retoBase()),hoy=hoyISO(),el=document.getElementById('v-reto');
-  const sem=retoSemanas(Rt),hechas=act?retoHechas():new Map(),L=motor({reto:Rt,largo:true}),no=new Set(S.ingresos.length?L.retoNo:[]);
+  const sem=retoSemanas(Rt),hechas=act?retoHechas():new Map(),L=motor({reto:Rt,largo:true}),no=new Set(S.ingresos.length?L.retoNo:[]),fz=new Set(L.retoForz);
   const total=RETO_SUMA*Rt.paso,llevas=sum([...hechas.values()],m=>m.monto),cur=act?retoActual():null,max=Math.max(...sem.map(w=>w.monto));
   const atras=act?sem.filter(w=>w.fin<hoy&&!hechas.has(w.n)):[];
-  const cel=w=>{const h=hechas.get(w.n),k=Math.round(12+w.monto/max*48),est=h?'guardada':no.has(w.n)?'no cabe en tu plan':'pendiente';
-    return `<button class="sem ${h?'ok':no.has(w.n)?'no':''} ${cur&&cur.n===w.n?'cur':''}" style="--k:${k}%" ${act?`onclick="modalReto(${w.n})"`:'disabled'} aria-label="Semana ${w.n}, del ${w.d1} al ${fC(w.fin)}, ${$f(h?h.monto:w.monto)}, ${est}"><small>${h?ic('check'):w.cambiada?ic('cambio')+w.n:w.n}</small><b>${$s(h?h.monto:w.monto)}</b></button>`};
+  const cel=w=>{const h=hechas.get(w.n),k=Math.round(12+w.monto/max*48),est=h?'guardada':no.has(w.n)?'no cabe en tu plan':fz.has(w.n)?'agregada aunque no alcanza':'pendiente';
+    return `<button class="sem ${h?'ok':no.has(w.n)?'no':fz.has(w.n)?'fz':''} ${cur&&cur.n===w.n?'cur':''}" style="--k:${k}%" ${act?`onclick="modalReto(${w.n})"`:'disabled'} aria-label="Semana ${w.n}, del ${w.d1} al ${fC(w.fin)}, ${$f(h?h.monto:w.monto)}, ${est}"><small>${h?ic('check'):w.cambiada?ic('cambio')+w.n:w.n}</small><b>${$s(h?h.monto:w.monto)}</b></button>`};
   const MES=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
   const cal=`<div class="card"><h2>Tu calendario</h2><p class="small muted" style="margin:4px 0 14px">${act?'Toca una semana cuando guardes la plata, o para cambiarle el monto.':'Así quedarían tus 48 semanas.'} Las dos primeras de cada mes salen de la quincena del 30 y las otras dos, de la del 15.</p>
     <div class="cal"><span></span>${['1 al 7','8 al 14','15 al 21','22 al fin'].map(t=>`<span class="cd">${t}</span>`).join('')}${MES.map((m,i)=>`<span class="cm">${m}</span>${sem.slice(i*4,i*4+4).map(cel).join('')}`).join('')}</div>
-    ${no.size?`<div class="ley"><i class="sem no"></i><span>No cabe por ahora: esa quincena te dejaría con menos de ${$f(RETO_LIBRE)} libres.</span></div>`:''}</div>`;
+    ${no.size?`<div class="ley"><i class="sem no"></i><span>No está en tu quincena porque te dejaría con menos de ${$f(RETO_LIBRE)} libres. Tócala para agregarla igual.</span></div>`:''}${fz.size?`<div class="ley"><i class="sem fz"></i><span>La agregaste tú, aunque esa quincena queda apretada.</span></div>`:''}</div>`;
   el.innerHTML=`<h1>Ahorro ${Rt.anio}</h1><p class="sub">Un reto de 48 semanas, cuatro por mes. Cada semana guardas un monto y en diciembre tienes todo junto.</p>
   ${act?`<div class="card hero"><div class="cab" style="margin-top:0"><div><div class="l">Llevas guardado</div><div class="monto">${$f(llevas)}</div></div><div class="l">de ${$f(total)}</div></div>
       <div class="bar" style="margin:14px 0 6px;height:12px;background:rgba(255,255,255,.18)"><i style="width:${Math.min(100,llevas/total*100)}%;background:var(--s-green)"></i></div><div class="small">${hechas.size} de 48 semanas</div>
@@ -1109,13 +1119,13 @@ function vReto(M){
 function retoAviso(Rt,no,sem){
   if(!no.size)return '';
   const pend=sem.filter(w=>!retoHechas().has(w.n)),bajo=Math.min(...pend.filter(w=>!no.has(w.n)).map(w=>w.monto)),puede=S.reto&&Rt.orden!=='igual'&&sem.some(w=>no.has(w.n)&&!w.cambiada&&w.monto>bajo);
-  const alt=Rt.orden!=='asc'?motor({reto:Object.assign({},Rt,{orden:'asc',puestos:null}),largo:true}).retoNo.length:99,ns=[...no],mes=n=>new Date(Rt.anio,Math.ceil(n/4)-1,1).toLocaleDateString('es-CO',{month:'long'});
+  const alt=Rt.orden!=='asc'?motor({reto:Object.assign({},Rt,{orden:'asc',puestos:null,forzadas:null,quincena:null}),largo:true}).retoNo.length:99,ns=[...no],mes=n=>new Date(Rt.anio,Math.ceil(n/4)-1,1).toLocaleDateString('es-CO',{month:'long'});
   const a=mes(Math.min(...ns)),b=mes(Math.max(...ns));
-  return `<div class="tip amber mt"><div class="ic">⚠️</div><div class="tx"><b>${no.size} de las 48 semanas no caben en tu plan</b><p>Son ${a===b?'en '+a:`entre ${a} y ${b}`}, por ${$f(sum(sem.filter(w=>no.has(w.n)),w=>w.monto))}: ${M_deuda()}${alt<no.size?` Si empiezas con el monto más bajo, solo ${alt===1?'no cabría 1':`no cabrían ${alt}`}.`:''}</p></div>${puede?`<button class="btn sm" onclick="acomodarReto()">Acomodar montos</button>`:''}</div>`;
+  return `<div class="tip amber mt dos"><div class="ic">⚠️</div><div class="tx"><b>${no.size===1?'Una semana no cabe':no.size+' de las 48 semanas no caben'} en tu plan</b><p>${no.size===1?'Es':'Son'} ${a===b?'en '+a:`entre ${a} y ${b}`}, por ${$f(sum(sem.filter(w=>no.has(w.n)),w=>w.monto))}: ${M_deuda()}${alt<no.size?` Si empiezas con el monto más bajo, ${alt===0?'cabrían todas':alt===1?'solo no cabría 1':`solo no cabrían ${alt}`}.`:''}</p></div>${puede?`<button class="btn sm" onclick="acomodarReto()">Acomodar montos</button>`:''}${S.reto?`<button class="btn ghost sm" onclick="modalForzar([${ns}])">${no.size===1?'Agregarla':'Agregarlas'} igual</button>`:''}</div>`;
 }
 const M_deuda=()=>{const M=motor();return M.fin&&M.debeHoy>0?`todavía estás pagando deudas (quedas libre el ${fC(M.fin)}).`:'esas quincenas quedas con poca plata libre.'};
 function retoConf(Rt){
-  const cab=o=>{if(o.orden&&o.orden!==Rt.orden)o.puestos=null;if(!S.ingresos.length)return '';const n=48-motor({reto:Object.assign({},Rt,o),largo:true}).retoNo.length;return n===48?'Caben las 48 semanas':`Caben ${n} de 48 semanas`};
+  const cab=o=>{if(o.orden&&o.orden!==Rt.orden)o.puestos=null;o=Object.assign({forzadas:null,quincena:null},o);if(!S.ingresos.length)return '';const n=48-motor({reto:Object.assign({},Rt,o),largo:true}).retoNo.length;return n===48?'Caben las 48 semanas':`Caben ${n} de 48 semanas`};
   const barras=o=>`<svg class="mb" viewBox="0 0 48 22" aria-hidden="true">${[0,1,2,3,4,5].map(i=>{const h=o==='desc'?21-i*3.4:o==='asc'?4+i*3.4:12;return `<rect x="${i*8}" y="${22-h}" width="6" height="${h}" rx="2"/>`}).join('')}</svg>`;
   return `<h2>¿Cuánto quieres juntar?</h2><div class="opts c2" style="margin:10px 0">${[500,1000,2000,5000].map(p=>`<button class="opt ${Rt.paso===p?'on':''}" onclick="setReto('paso',${p})">${$f(p*RETO_SUMA)}<small>${Rt.orden==='igual'?`${$f(p*24.5)} por semana`:`De ${$f(p)} a ${$f(p*48)} por semana`}</small><small>${cab({paso:p})}</small></button>`).join('')}</div>
   <label class="f">Otra meta<input class="in" type="number" inputmode="numeric" data-money min="0" step="50000" placeholder="Ej: 3000000" value="${[500,1000,2000,5000].includes(Rt.paso)?'':Rt.paso*RETO_SUMA}" onchange="if(+this.value>0)setReto('paso',Math.max(100,Math.ceil(+this.value/RETO_SUMA/100)*100))"></label>
@@ -1123,19 +1133,55 @@ function retoConf(Rt){
 }
 function setReto(k,v){const y=window.scrollY,ab=document.getElementById('reto-conf');const Q=S.reto||rDraft;if(k==='orden'&&Q.orden!==v&&Q.puestos){if(!confirm('Si cambias el orden se borran los intercambios que hiciste entre semanas. ¿Seguir?'))return;delete Q.puestos}Q[k]=v;save();render();if(ab&&ab.open)document.getElementById('reto-conf').open=true;window.scrollTo(0,y)}
 function empezarReto(){S.reto=Object.assign({},rDraft||retoBase());if(!cajita('reto'))S.cajitas.push({id:'reto',nombre:'Reto '+S.reto.anio,emoji:'🌱',tipo:'reto'});save();ir('reto');toast('¡Reto empezado! 🎉')}
-function terminarReto(){if(!confirm('¿Terminar el reto? La plata que guardaste sigue en tu cajita y no se borra nada.'))return;rDraft=null;S.movs.forEach(m=>{delete m.reto});S.reto=null;save();render();toast('Reto terminado')}
-function modalReto(n){
-  const w=retoSemanas(S.reto).find(x=>x.n===n),h=retoHechas().get(n);window.rOrigen='';
-  abrirModal(`<h3 id="modal-title">Semana ${n} del reto</h3><p class="muted" style="margin:-6px 0 14px">Del ${w.d1} al ${fC(w.fin)}</p>${h?`<p style="margin:0">Guardaste <b>${$f(h.monto)}</b> el ${fC(h.fecha)}.</p><div class="opts" style="margin-top:14px"><button type="button" class="opt" onclick="quitarReto(${n})">Quitar la marca<small>Vuelve a quedar pendiente y sale de tu cajita</small></button></div><div class="actions"><button type="button" class="btn ghost" onclick="cerrarModal()">Cerrar</button></div>`
-  :`<form class="fields" onsubmit="event.preventDefault();guardarReto(${n},+document.getElementById('rt-m').value,window.rOrigen)"><label class="f">¿Cuánto metiste a tu cajita?<input class="in" id="rt-m" type="number" inputmode="numeric" data-money min="1" step="any" required value="${w.monto}"></label>
-    <div class="opts c2"><button type="button" class="opt on" onclick="rOrigen='';this.classList.add('on');this.nextElementSibling.classList.remove('on')">De mi quincena<small>Se resta de lo libre</small></button><button type="button" class="opt" onclick="rOrigen='inicial';this.classList.add('on');this.previousElementSibling.classList.remove('on')">Ya la tenía guardada<small>No toca tu quincena</small></button></div>
-    ${S.reto.orden!=='igual'?`<button type="button" class="opt" onclick="modalCambio(${n})">${ic('cambio')}<span>Cambiar por otro monto</span><small>${w.cambiada?'Ya la intercambiaste. Puedes elegir otro o volver al original.':'Si esta quincena está apretada, toma uno más bajo de otra semana.'}</small></button>`:''}
-    <div class="actions"><button type="button" class="btn ghost" onclick="cerrarModal()">Cancelar</button><button class="btn">Ya los guardé</button></div></form>`}`);
+function terminarReto(){if(!confirm('¿Terminar el reto? La plata que guardaste sigue en tu cajita y no se borra nada.'))return;rDraft=null;S.movs.forEach(m=>{delete m.reto;delete m.retoDe});S.reto=null;save();render();toast('Reto terminado')}
+function modalReto(n,abrir){
+  const w=retoSemanas(S.reto)[n-1],h=retoHechas().get(n);
+  const op=(t,d,fn,cls='')=>`<button type="button" class="opt ${cls}" onclick="${fn}">${t}${d?`<small>${d}</small>`:''}</button>`;
+  if(h){abrirModal(`<h3 id="modal-title">Semana ${n} del reto</h3><p class="muted" style="margin:-6px 0 14px">Guardaste <b>${$f(h.monto)}</b> el ${fC(h.fecha)}</p><div class="opts">${op('Quitar la marca','Vuelve a quedar pendiente y la plata vuelve a donde estaba',`quitarReto(${n})`)}</div><div class="actions"><button type="button" class="btn ghost" onclick="cerrarModal()">Cerrar</button></div>`);return}
+  const L=motor({largo:true}),no=L.retoNo.includes(n),q=L.slots.find(x=>x.fecha===w.slot),fut=w.slot>=hoyISO(),f=w.forz,movida=!!(S.reto.quincena||{})[n];
+  abrirModal(`<h3 id="modal-title">Semana ${n} del reto</h3><p class="muted" style="margin:-6px 0 14px">Del ${w.d1} al ${fC(w.fin)} · <b>${$f(w.monto)}</b>${fut?` · quincena del ${fC(w.slot)}`:''}</p>
+  ${no?`<div class="tip amber" style="margin-bottom:12px"><div class="ic">⚠️</div><div class="tx"><b>No está en tu quincena</b><p>La del ${fC(w.slot)} te deja ${$f(Math.max(0,q.libre))} libres. Si quieres hacer el esfuerzo, agrégala: tú decides de dónde sale.</p></div></div>`:''}
+  <div class="opts">
+    ${no?op(`Agregarla a la quincena del ${fC(w.slot)}`,'Aunque no alcance: eliges si sale de la quincena o de tus cajitas',`modalForzar([${n}])`,'on'):''}
+    ${op('✓ Ya los guardé',`Por ${$f(w.monto)}${f&&f!=='inicial'?`, de ${nomCaja(f)}`:''}`,`marcar('r|${n}',${w.monto})`,no?'':'on')}
+    ${op('Guardé otro monto o con otra plata','Dices cuánto fue y de dónde salió',`document.getElementById('rt-form').hidden=false;document.getElementById('rt-form').scrollIntoView({block:'nearest'})`)}
+    ${f!==undefined?op('Cambiar de dónde sale',f===''?'Ahora sale de la quincena':f==='inicial'?'Ahora sale de plata que tienes aparte':`Ahora sale de ${nomCaja(f)}`,`modalForzar([${n}])`):''}
+    ${op('Pasarla a otra quincena',movida?`La pasaste a la del ${fC(w.slot)}. Puedes elegir otra.`:'Escoges en cuál la quieres pagar',`modalQuincena(${n})`)}
+    ${S.reto.orden!=='igual'?op('Cambiarla por otro monto',w.cambiada?'Ya la intercambiaste. Puedes escoger otra quincena o volver al original.':'Intercambias el monto con otra quincena',`modalCambio(${n})`):''}
+    ${f!==undefined||movida?op('Dejar que el plan decida','Quita lo que elegiste para esta semana',`soltarReto(${n})`):''}
+  </div>
+  <form class="fields" id="rt-form" hidden style="margin-top:14px" onsubmit="event.preventDefault();guardarReto(${n},+document.getElementById('rt-m').value,document.getElementById('rt-o').value)"><label class="f">¿Cuánto metiste a tu cajita?<input class="in" id="rt-m" type="number" inputmode="numeric" data-money min="1" step="any" required value="${w.monto}"></label>
+    <label class="f">¿De dónde salió la plata?<select class="in" id="rt-o"><option value="">De mi plata de la quincena</option>${cajasReto().map(c=>`<option value="${c.id}" ${f===c.id?'selected':''}>${esc(c.nombre)} (tienes ${$f(saldoCajita(c.id))})</option>`).join('')}<option value="inicial" ${f==='inicial'?'selected':''}>Plata que ya tenía aparte</option></select></label><button class="btn">Guardar</button></form>
+  <div class="actions"><button type="button" class="btn ghost" onclick="cerrarModal()">Cerrar</button></div>`);
+  if(abrir)document.getElementById('rt-form').hidden=false;
 }
+const cajasReto=()=>S.cajitas.filter(c=>c.id!=='reto'&&saldoCajita(c.id)>0);
+/* Agregar semanas aunque el plan diga que no alcanza: la decisión es de la persona */
+function modalForzar(ns){
+  const sem=retoSemanas(S.reto).filter(w=>ns.includes(w.n)),tot=sum(sem,w=>w.monto),base=motor({largo:true});
+  const con=o=>Object.assign({},S.reto,{forzadas:Object.assign({},S.reto.forzadas,Object.fromEntries(ns.map(n=>[n,o])))});
+  const ef=motor({reto:con(''),largo:true}),slots=[...new Set(sem.map(w=>w.slot))],lib=slots.map(f=>ef.slots.find(q=>q.fecha===f)).filter(Boolean).sort((a,b)=>a.libre-b.libre)[0];
+  const op=(o,ic_,c,t,d)=>`<button type="button" class="opt fila" style="width:100%" onclick="forzarReto([${ns}],'${o}')">${bdg(ic_,c)}<span>${t}</span><small>${d}</small></button>`;
+  abrirModal(`<h3 id="modal-title">¿De dónde sale la plata?</h3><p class="muted" style="margin:-6px 0 14px">${ns.length===1?`Semana ${ns[0]}, ${$f(tot)}, en la quincena del ${fC(sem[0].slot)}.`:`${ns.length} semanas por ${$f(tot)}. Quedan en tus quincenas aunque el plan diga que no alcanza.`}</p>
+  <div class="opts">${op('','calendar-dots','blue','De la misma quincena',lib?(lib.libre<0?`La del ${fC(lib.fecha)} queda en ${$f(lib.libre)}: tendrías que gastar menos en otra cosa`:`La del ${fC(lib.fecha)} queda con ${$f(lib.libre)} libres`):'')}
+  ${cajasReto().map(c=>{const s_=saldoCajita(c.id);return op(c.id,c.tipo==='colchon'?'lifebuoy':'piggy-bank',c.tipo==='colchon'?'ochre':'green',`De ${esc(c.nombre)}`,`Tienes ${$f(s_)}${s_<tot?`: no alcanza para todo, lo que falte sale de la quincena`:`, te quedarían ${$f(s_-tot)}`}${c.tipo==='colchon'?'. El plan lo vuelve a llenar después':''}`)}).join('')}
+  ${op('inicial','wallet','green','De plata que tengo aparte','No está en la app y no toca tu quincena')}</div>
+  <div class="actions"><button type="button" class="btn ghost" onclick="cerrarModal()">Cancelar</button></div>`);
+}
+function forzarReto(ns,o){conservar(()=>{S.reto.forzadas=Object.assign({},S.reto.forzadas);ns.forEach(n=>S.reto.forzadas[n]=o)});cerrarModal();toast(ns.length===1?`Semana ${ns[0]} agregada a tu quincena ✓`:`${ns.length} semanas agregadas a tus quincenas ✓`)}
+function soltarReto(n){conservar(()=>{if(S.reto.forzadas)delete S.reto.forzadas[n];if(S.reto.quincena)delete S.reto.quincena[n]});cerrarModal();toast('Listo, el plan decide')}
+function modalQuincena(n){
+  const w=retoSemanas(S.reto)[n-1],qs=motor({largo:true}).slots.filter(q=>q.fecha>=hoyISO()&&q.fecha<=S.reto.anio+'-12-30'&&q.fecha!==w.slot);
+  abrirModal(`<h3 id="modal-title">¿A qué quincena la pasas?</h3><p class="muted" style="margin:-6px 0 14px">Semana ${n}, ${$f(w.monto)}. Debajo de cada fecha ves cuánto te queda libre ahí ahora.</p>
+  <div class="cal4 tres">${qs.map(q=>`<button type="button" class="sem ${retoCabe(q.libre,w.monto)?'':'no'}" onclick="pasarReto(${n},'${q.fecha}')" aria-label="Pasar a la quincena del ${fC(q.fecha)}, te quedan ${$f(q.libre)} libres"><b>${fC(q.fecha)}</b><small>${$k(q.libre)}</small></button>`).join('')}</div>
+  <div class="ley"><i class="sem no"></i><span>Quedaría apretada, pero puedes escogerla.</span></div>
+  <div class="actions"><button type="button" class="btn ghost" onclick="cerrarModal()">Cancelar</button></div>`);
+}
+function pasarReto(n,f){conservar(()=>{S.reto.quincena=Object.assign({},S.reto.quincena,{[n]:f});S.reto.forzadas=Object.assign({},S.reto.forzadas);if(S.reto.forzadas[n]===undefined)S.reto.forzadas[n]=''});cerrarModal();toast(`Semana ${n} pasada a la quincena del ${fC(f)} ✓`)}
 function guardarReto(n,monto,origen,fecha){
   if(!(monto>0)||retoHechas().has(n))return;
   if(!cajita('reto'))S.cajitas.push({id:'reto',nombre:'Reto '+S.reto.anio,emoji:'🌱',tipo:'reto'});
-  conservar(()=>{const m={id:uid(),cajitaId:'reto',monto,fecha:fecha||hoyISO(),reto:n,desc:`Semana ${n} del reto`};if(origen==='inicial')m.inicial=true;S.movs.push(m)});
+  conservar(()=>{const m={id:uid(),cajitaId:'reto',monto,fecha:fecha||hoyISO(),reto:n,desc:`Semana ${n} del reto`};if(origen==='inicial')m.inicial=true;else if(origen)S.movs.push({id:uid(),cajitaId:origen,monto:-Math.min(monto,Math.max(0,saldoCajita(origen))),fecha:m.fecha,motivo:'cuenta',retoDe:n,desc:`Para la semana ${n} del reto`});S.movs.push(m)});
   cerrarModal();const c=retoHechas().size;toast(c===48?'¡Terminaste el reto! 🎉':`Semana ${n} guardada. Llevas ${$f(saldoCajita('reto'))} ✓`);
 }
 /* ---- Intercambiar montos entre semanas: el total del año no cambia ---- */
@@ -1152,15 +1198,15 @@ const mesDe=w=>new Date(S.reto.anio,w.m-1,1).toLocaleDateString('es-CO',{month:'
 function modalCambio(n){
   const w=retoSemanas(S.reto)[n-1],ops=opcionesCambio(n),mj=mejorCambio(n,ops),q=motor({largo:true}).slots.find(x=>x.fecha===w.slot),h=retoHechas();
   const orig=w.cambiada?retoSemanas(S.reto).find(x=>(S.reto.puestos||{})[x.n]===n):null;
-  const cel=o=>`<button type="button" class="sem ${o.cabeYo&&o.cabeEl&&!o.rompe?'':'no'}" style="--k:${Math.round(12+o.monto/(S.reto.paso*48)*48)}%" onclick="cambiarSemana(${n},${o.n})" aria-label="Tomar ${$f(o.monto)} de la semana ${o.n}, de ${mesDe(o)}"><b>${$s(o.monto)}</b><small>sem ${o.n}</small></button>`;
+  const cel=o=>`<button type="button" class="sem ${o.cabeYo&&o.cabeEl&&!o.rompe?'':'no'}" style="--k:${Math.round(12+o.monto/(S.reto.paso*48)*48)}%" onclick="cambiarSemana(${n},${o.n})" aria-label="Tomar ${$f(o.monto)} de la quincena del ${fC(o.slot)}, semana ${o.n}"><b>${$s(o.monto)}</b><small>${fC(o.slot)}</small></button>`;
   const bajos=ops.filter(o=>o.monto<w.monto),altos=ops.filter(o=>o.monto>w.monto);
   abrirModal(`<h3 id="modal-title">Cambiar el monto de la semana ${n}</h3>
-  <p class="muted" style="margin:-6px 0 14px">Ahora te tocan <b>${$f(w.monto)}</b>. ${q&&q.fecha>=hoyISO()?`La quincena del ${fC(w.slot)} te deja ${$f(Math.max(0,q.libre))} libres. `:''}Elige otro monto y la otra semana se queda con este: en el año juntas lo mismo.</p>
-  ${mj?`<button type="button" class="opt fila on" style="width:100%" onclick="cambiarSemana(${n},${mj.n})">${bdg('cambio','green')}<span>${mj===ops[0]?'El más bajo que queda':'El que mejor te cabe'}: ${$f(mj.monto)}</span><small>En la semana ${mj.n} (${mesDe(mj)}) guardarías ${$f(w.monto)}</small></button>`:''}
+  <p class="muted" style="margin:-6px 0 14px">Ahora te tocan <b>${$f(w.monto)}</b>. ${q&&q.fecha>=hoyISO()?`La quincena del ${fC(w.slot)} te deja ${$f(Math.max(0,q.libre))} libres. `:''}Escoge con cuál quincena lo cambias: esa se queda con este monto y en el año juntas lo mismo.</p>
+  ${mj?`<button type="button" class="opt fila on" style="width:100%" onclick="cambiarSemana(${n},${mj.n})">${bdg('cambio','green')}<span>${mj===ops[0]?'El más bajo que queda':'El que mejor te cabe'}: ${$f(mj.monto)}</span><small>En la quincena del ${fC(mj.slot)} guardarías ${$f(w.monto)}</small></button>`:''}
   ${orig&&!h.has(orig.n)?`<button type="button" class="opt" style="width:100%;margin-top:8px" onclick="cambiarSemana(${n},${orig.n})">Volver al monto original<small>${$f(orig.monto)}, que ahora tiene la semana ${orig.n}</small></button>`:''}
   ${bajos.length?`<div class="grp">Montos más bajos</div><div class="cal4">${bajos.map(cel).join('')}</div>`:'<p class="small muted">Esta ya es la semana con el monto más bajo.</p>'}
   ${altos.length?`<details class="mini"><summary>Prefiero uno más alto</summary><div class="cal4" style="margin-top:10px">${altos.map(cel).join('')}</div></details>`:''}
-  ${ops.some(o=>!(o.cabeYo&&o.cabeEl&&!o.rompe))?'<div class="ley"><i class="sem no"></i><span>Puedes elegirlo, pero alguna de las dos quincenas quedaría muy apretada.</span></div>':''}
+  ${ops.some(o=>!(o.cabeYo&&o.cabeEl&&!o.rompe))?'<div class="ley"><i class="sem no"></i><span>Quedaría apretada una de las dos quincenas, pero puedes escogerla.</span></div>':''}
   <div class="actions"><button type="button" class="btn ghost" onclick="cerrarModal()">Cancelar</button></div>`);
 }
 function cambiarSemana(a,b){conservar(()=>{S.reto=conCambio(S.reto,a,b)});cerrarModal();const m=retoSemanas(S.reto);toast(`Listo: semana ${a}, ${$f(m[a-1].monto)}. Semana ${b}, ${$f(m[b-1].monto)} ✓`)}
@@ -1175,7 +1221,7 @@ function acomodarReto(){
   <p class="small muted">${des?`${des} semana${des>1?'s siguen':' sigue'} sin caber del todo, porque esa quincena casi no te deja plata libre, pero ahora son montos pequeños.`:'Con esto caben las 48 semanas.'}</p>
   <div class="actions"><button class="btn ghost" onclick="cerrarModal()">Cancelar</button><button class="btn" onclick="conservar(()=>{S.reto=window.rNueva});cerrarModal();toast('Montos acomodados ✓')">Aplicar</button></div>`);
 }
-function quitarReto(n){conservar(()=>{S.movs=S.movs.filter(m=>m.reto!==n)});cerrarModal();toast('Marcada como pendiente')}
+function quitarReto(n){conservar(()=>{S.movs=S.movs.filter(m=>m.reto!==n&&m.retoDe!==n)});cerrarModal();toast('Marcada como pendiente')}
 function setColchon(v){S.plan.colchon=v;S.plan.colchonOk=true;save();render();toast(`Colchón: ${$f(v)}`)}
 
 /* =========================================================
@@ -1413,7 +1459,7 @@ function guardarCaja(){
   S.movs.push(mov);save();cerrarModal();render();
   toast(`${meter?'Metiste':'Sacaste'} ${$f(m)}. ${cajita(f.id).nombre}: ${$f(saldoCajita(f.id))}`);
 }
-function borrarMovCaja(id){const m=S.movs.find(x=>x.id===id);if(!m||!confirm('¿Borrar este movimiento de la cajita?'))return;if(m.suelto)S.sueltos=S.sueltos.filter(g=>g.id!==m.suelto);if(m.ref){delete S.hechos[m.ref.replace(/\|ap$/,'')];S.movs=S.movs.filter(x=>x.ref!==m.ref)}else S.movs=S.movs.filter(x=>x.id!==id);save();render()}
+function borrarMovCaja(id){const m=S.movs.find(x=>x.id===id);if(!m||!confirm('¿Borrar este movimiento de la cajita?'))return;if(m.reto||m.retoDe){const n=m.reto||m.retoDe;S.movs=S.movs.filter(x=>x.reto!==n&&x.retoDe!==n);save();render();return}if(m.suelto)S.sueltos=S.sueltos.filter(g=>g.id!==m.suelto);if(m.ref){delete S.hechos[m.ref.replace(/\|ap$/,'')];S.movs=S.movs.filter(x=>x.ref!==m.ref)}else S.movs=S.movs.filter(x=>x.id!==id);save();render()}
 function modalNuevaCajita(id){
   const c=id?cajita(id):{nombre:'',emoji:'🎁',meta:''};
   abrirModal(`<h3 id="modal-title">${id?'Editar':'Nueva'} cajita</h3><form class="fields" onsubmit="event.preventDefault();guardarCajita('${id||''}')">
